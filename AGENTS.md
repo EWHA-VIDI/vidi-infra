@@ -7,6 +7,7 @@ VIDI가 함께 쓰는 AWS 리소스와 배포 설정을 관리한다. 앱 코드
 - `terraform apply`, `destroy`, state 변경은 사람만 한다. AI는 실행하지 않는다.
 - 공개 레포다. PR과 문서에 계정 ID, IP, 엔드포인트, plan 전문을 적지 않는다.
 - NAT Gateway, ALB처럼 고정비가 드는 리소스는 팀과 먼저 상의한다.
+- 되돌리기 어렵거나 대안이 여럿이던 결정은 [ADR](docs/adr/README.md)로 남긴다. 기존 결정을 바꾸기 전에 먼저 읽는다.
 
 ## 주의할 점
 
