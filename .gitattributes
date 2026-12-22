@@ -1,0 +1,2 @@
+# Windows에서도 LF로 저장해 불필요한 변경과 셸 스크립트 실행 오류를 막는다
+* text=auto eol=lf
