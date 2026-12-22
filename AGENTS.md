@@ -1,12 +1,31 @@
 # VIDI Infra 작업 지침
 
-VIDI 서비스가 함께 쓰는 AWS 리소스와 배포 설정을 관리한다. 앱 코드와 이미지 빌드는 각 서비스 레포에서 관리한다. 브랜치, 커밋, PR은 [Git 컨벤션](docs/git-convention.md)을 따른다.
+VIDI가 함께 쓰는 AWS 리소스와 배포 설정을 관리한다. 앱 코드와 이미지 빌드는 각 서비스 레포에 있다. 브랜치, 커밋, PR은 [Git 컨벤션](docs/git-convention.md)을 따른다.
+
+## 팀 규칙
 
 - `terraform apply`, `destroy`, state 변경은 사람만 한다. AI는 실행하지 않는다.
-- plan에 삭제나 교체(replace)가 있으면 멈추고, 대상과 이유를 PR에 적는다.
-- AWS 콘솔에서 직접 바꾸지 않는다. 장애 대응으로 바꿨다면 바로 코드에 반영한다.
-- 공개 레포이므로 PR과 문서에 계정 ID, IP, 엔드포인트, plan 전문을 적지 않는다.
-- GitHub Actions와 Terraform Cloud는 장기 AWS 키 대신 OIDC로 인증한다.
+- 공개 레포다. PR과 문서에 계정 ID, IP, 엔드포인트, plan 전문을 적지 않는다.
 - NAT Gateway, ALB처럼 고정비가 드는 리소스는 팀과 먼저 상의한다.
-- 댓글 데이터는 정해진 기한에 삭제해야 한다. 버전 관리, 백업, 스냅샷을 추가할 때 남는 사본의 삭제 방법도 정한다.
-- 되돌리기 어려운 결정은 이유와 대안을 `docs/adr/`에 남긴다.
+
+## 주의할 점
+
+### 다른 레포와 맞물린 값
+
+- **compose 서비스 이름 `backend`와 포트 8080을 바꾸지 않는다.** vidi-frontend의 `nginx.conf`가 이 주소로 API를 넘긴다.
+- **backend 컨테이너에 메모리 제한을 건다.** 이미지가 `MaxRAMPercentage=75`로 실행되어, 제한이 없으면 힙이 EC2 전체 메모리의 75%까지 커진다.
+- **EC2의 CPU 아키텍처를 바꾸면 frontend, backend 이미지의 빌드 플랫폼도 같이 바꾼다.** 다르면 컨테이너가 뜨지 않는다.
+- **S3 알림을 `manifest.json` 접미사로만 거르지 않는다.** 수집기가 `runs/` 아래 체크포인트에도 같은 이름의 파일을 올려서, 적재 대상이 아닌 메시지가 SQS로 들어간다.
+- **Colab 권한은 업로드만으로 부족하다.** 수집기가 List, Get, Put과 잠금 파일(`runs/control/schema_v1/collector.lock`)의 Delete를 쓴다.
+
+### Terraform과 AWS
+
+- **`aws_s3_bucket_notification`은 버킷당 하나만 둔다.** 하나 더 만들면 기존 알림을 덮어쓴다.
+- **최신 AMI를 조회해서 쓰면 `ignore_changes = [ami]`를 넣는다.** 없으면 새 AMI가 나올 때 EC2가 교체된다.
+- **실행 중인 EC2의 `user_data`를 고치지 않는다.** 기본 설정에서는 서버가 재시작되고 바뀐 스크립트는 다시 실행되지 않는다.
+- **GitHub Environment는 배포 워크플로보다 먼저 만든다.** 없으면 브랜치 제한이 없는 Environment가 자동으로 생긴다.
+- **Git Bash에서 `/vidi/...` 같은 인자를 넘길 때 `MSYS_NO_PATHCONV=1`을 붙인다.** 없으면 Windows 경로로 바뀐다.
+
+### 댓글 데이터
+
+- **댓글 데이터는 30일 안에 갱신하거나 삭제한다.** S3 버전 관리, RDS 백업과 스냅샷에도 사본이 남으므로 보관 기간을 함께 맞춘다.
