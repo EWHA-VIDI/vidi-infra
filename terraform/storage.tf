@@ -1,0 +1,38 @@
+# 수집 데이터 버킷. runs/ 아래에 저장한다.
+# 30일 뒤 실제로 삭제해야 하는 데이터가 있어 버전 관리는 켜지 않는다.
+resource "aws_s3_bucket" "data" {
+  bucket_prefix = "vidi-data-"
+}
+
+resource "aws_s3_bucket_public_access_block" "data" {
+  bucket = aws_s3_bucket.data.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+output "data_bucket_name" {
+  description = "수집기의 VIDI_DATA_BUCKET에 넣을 버킷 이름"
+  value       = aws_s3_bucket.data.bucket
+}
+
+# 가입 서류 버킷. 개인정보가 있어 backend만 접근한다.
+resource "aws_s3_bucket" "signup_docs" {
+  bucket_prefix = "vidi-signup-docs-"
+}
+
+resource "aws_s3_bucket_public_access_block" "signup_docs" {
+  bucket = aws_s3_bucket.signup_docs.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+output "signup_docs_bucket_name" {
+  description = "backend가 가입 서류를 저장할 버킷 이름"
+  value       = aws_s3_bucket.signup_docs.bucket
+}
