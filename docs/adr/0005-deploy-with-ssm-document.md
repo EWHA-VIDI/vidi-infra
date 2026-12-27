@@ -9,9 +9,10 @@ frontend와 backend는 각 레포에서 자기 서비스만 배포한다. 두 �
 
 ## 결정
 
-- compose 파일과 배포 스크립트는 이 레포의 `deploy/`에 둔다. Terraform이 두 파일을 SSM 문서 `vidi-deploy`에 넣는다.
-- 각 레포의 배포 workflow는 main 머지 후 CI가 통과하면 이미지를 ECR에 올리고, `vidi-deploy`에 서비스 이름과 커밋 SHA만 넘긴다.
-- GitHub Actions는 OIDC로 레포별 배포 역할을 받는다. 역할은 production Environment에서 실행한 job만 받을 수 있다.
+- compose 파일과 배포 스크립트는 이 레포의 `deploy/`에 둔다. Terraform이 두 파일을 서비스별 SSM 문서 `vidi-deploy-frontend`, `vidi-deploy-backend`에 넣는다.
+- 각 레포의 배포 workflow는 main push에서 CI를 다시 돌려 통과하면 이미지를 ECR에 올리고, 자기 서비스 문서에 커밋 SHA만 넘긴다.
+- GitHub Actions는 OIDC로 레포별 배포 역할을 받는다. 역할은 production Environment에서 실행한 job만 받을 수 있고, 자기 서비스 문서만 실행한다.
+- 배포 결과는 CloudWatch 로그 그룹 `/vidi/deploy`에서 읽는다. `ssm:ListCommandInvocations`는 계정 전체 명령 결과를 보여 줘서 쓰지 않는다.
 - 비밀값은 Parameter Store `/vidi/prod/` 아래에 두고, 배포할 때 EC2가 읽어 env 파일로 쓴다.
 
 ## 검토한 대안

@@ -1,7 +1,9 @@
 #!/bin/bash
 # 서비스 하나를 새 이미지로 바꾸고, 헬스체크에 실패하면 이전 이미지로 되돌린다.
-# SSM 문서 vidi-deploy가 root로 실행한다. 사용법: deploy.sh <frontend|backend> <이미지 태그>
-set -euo pipefail
+# SSM 문서 vidi-deploy-<서비스>가 배포 잠금을 잡은 뒤 root로 실행한다.
+# 사용법: deploy.sh <frontend|backend> <이미지 태그>
+# 마지막 줄에 DEPLOY_RESULT=success|failure를 출력하고, workflow가 이 줄로 결과를 판단한다.
+set -Eeuo pipefail
 
 SERVICE="$1"
 TAG="$2"
@@ -13,36 +15,31 @@ PARAM_PATH=/vidi/prod
 BACKEND_KEYS="DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET CORS_ALLOWED_ORIGINS"
 CLOUDFLARED_KEYS="TUNNEL_TOKEN"
 
+trap 'echo "DEPLOY_RESULT=failure"' ERR
+
 cd "$APP_DIR"
 
-# frontend와 backend 배포가 겹치면 앞 배포가 끝날 때까지 최대 10분 기다린다.
-exec 9>"$APP_DIR/deploy.lock"
-if ! flock -w 600 9; then
-  echo "다른 배포가 10분 넘게 끝나지 않았다." >&2
-  exit 1
-fi
-
 # Parameter Store의 /vidi/prod/<이름>/ 아래 값을 <이름>.env로 쓴다.
+# compose는 따옴표 없는 값의 $를 변수로 해석하므로 작은따옴표로 감싼다.
+# 줄바꿈이나 작은따옴표가 든 값은 env 파일에 그대로 쓸 수 없어 배포를 멈춘다.
 render_env() {
-  local name="$1" required="$2" out="$APP_DIR/$1.env" tmp
+  local name="$1" required="$2" tmp
   tmp="$(mktemp)"
   aws ssm get-parameters-by-path --region "$REGION" --path "$PARAM_PATH/$name" \
-    --with-decryption --query 'Parameters[].[Name,Value]' --output text |
-    while IFS=$'\t' read -r key value; do
-      printf '%s=%s\n' "${key##*/}" "$value"
-    done >"$tmp"
-
-  local missing=""
-  for key in $required; do
-    grep -q "^${key}=" "$tmp" || missing="$missing $key"
-  done
-  if [ -n "$missing" ]; then
-    rm -f "$tmp"
-    echo "Parameter Store $PARAM_PATH/$name 에 없는 키:$missing" >&2
-    exit 1
-  fi
-
-  install -m 600 "$tmp" "$out"
+    --with-decryption --output json |
+    python3 -c '
+import json, sys
+required = sys.argv[1].split()
+params = {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in json.load(sys.stdin)["Parameters"]}
+missing = [k for k in required if k not in params]
+if missing:
+    sys.exit("Parameter Store %s 에 없는 키: %s" % (sys.argv[2], " ".join(missing)))
+for key, value in sorted(params.items()):
+    if "\n" in value or "\r" in value or "'\''" in value:
+        sys.exit("%s 값에 줄바꿈이나 작은따옴표가 있어 env 파일에 쓸 수 없다." % key)
+    print("%s='\''%s'\''" % (key, value))
+' "$required" "$PARAM_PATH/$name" >"$tmp"
+  install -m 600 "$tmp" "$APP_DIR/$name.env"
   rm -f "$tmp"
 }
 
@@ -54,29 +51,30 @@ REGISTRY="$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com"
 aws ecr get-login-password --region "$REGION" |
   docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
 
-# 지금 떠 있는 태그를 tags.env에 보관한다. 롤백할 때 이 값으로 되돌린다.
+# tags.env에는 지금 정상으로 떠 있는 태그만 둔다. 새 태그는 헬스체크를 통과한 뒤에 확정한다.
 TAGS_FILE="$APP_DIR/tags.env"
+CANDIDATE_FILE="$APP_DIR/tags.env.candidate"
 touch "$TAGS_FILE"
 TAG_KEY="$(echo "$SERVICE" | tr '[:lower:]' '[:upper:]')_TAG"
 PREVIOUS_TAG="$(sed -n "s/^${TAG_KEY}=//p" "$TAGS_FILE")"
 
-set_tag() {
-  {
-    grep -v -e "^REGISTRY=" -e "^${TAG_KEY}=" "$TAGS_FILE" || true
-    echo "REGISTRY=$REGISTRY"
-    echo "${TAG_KEY}=$1"
-  } >"$TAGS_FILE.new"
-  mv "$TAGS_FILE.new" "$TAGS_FILE"
-}
+{
+  grep -v -e "^REGISTRY=" -e "^${TAG_KEY}=" "$TAGS_FILE" || true
+  echo "REGISTRY=$REGISTRY"
+  echo "${TAG_KEY}=$TAG"
+} >"$CANDIDATE_FILE"
 
 compose() {
-  docker compose --env-file "$TAGS_FILE" -f "$APP_DIR/compose.yml" "$@"
+  local env_file="$1"
+  shift
+  docker compose --env-file "$env_file" -f "$APP_DIR/compose.yml" "$@"
 }
 
 healthy() {
   case "$SERVICE" in
-    backend) curl -fsS http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"' ;;
-    frontend) curl -fsS http://127.0.0.1:8081/healthz >/dev/null ;;
+    # pipefail 아래에서 grep -q로 받으면 curl이 SIGPIPE로 실패할 수 있어 변수로 받는다.
+    backend) [[ "$(curl -fsS --max-time 5 http://127.0.0.1:8080/actuator/health)" == *'"status":"UP"'* ]] ;;
+    frontend) curl -fsS --max-time 5 http://127.0.0.1:8081/healthz >/dev/null ;;
   esac
 }
 
@@ -90,23 +88,36 @@ wait_healthy() {
   return 1
 }
 
+rollback() {
+  if [ -n "$PREVIOUS_TAG" ]; then
+    echo "이전 태그로 되돌린다: $PREVIOUS_TAG" >&2
+    compose "$TAGS_FILE" up -d --no-deps "$SERVICE" || true
+  else
+    echo "이전 버전이 없어 $SERVICE 컨테이너를 내린다." >&2
+    compose "$TAGS_FILE" rm -sf "$SERVICE" || true
+  fi
+  rm -f "$CANDIDATE_FILE"
+  echo "DEPLOY_RESULT=failure"
+  exit 1
+}
+
 echo "$SERVICE: ${PREVIOUS_TAG:-없음} -> $TAG"
-set_tag "$TAG"
-compose pull "$SERVICE"
-compose up -d --no-deps "$SERVICE"
+if ! compose "$CANDIDATE_FILE" pull --quiet "$SERVICE"; then
+  echo "$SERVICE 이미지를 받지 못했다." >&2
+  rm -f "$CANDIDATE_FILE"
+  echo "DEPLOY_RESULT=failure"
+  exit 1
+fi
+compose "$CANDIDATE_FILE" up -d --no-deps "$SERVICE" || rollback
 
-if wait_healthy; then
-  compose up -d --no-deps cloudflared
-  docker image prune -f >/dev/null
-  echo "$SERVICE 배포 완료: $TAG"
-  exit 0
+if ! wait_healthy; then
+  # 컨테이너 로그는 공개 workflow 로그로 나가지 않게 출력하지 않는다. 서버에서 docker compose logs로 본다.
+  echo "$SERVICE 헬스체크 실패." >&2
+  rollback
 fi
 
-echo "$SERVICE 헬스체크 실패." >&2
-compose logs --tail 50 "$SERVICE" >&2 || true
-if [ -n "$PREVIOUS_TAG" ]; then
-  echo "이전 태그로 되돌린다: $PREVIOUS_TAG" >&2
-  set_tag "$PREVIOUS_TAG"
-  compose up -d --no-deps "$SERVICE"
-fi
-exit 1
+mv "$CANDIDATE_FILE" "$TAGS_FILE"
+compose "$TAGS_FILE" up -d --no-deps cloudflared
+docker image prune -f >/dev/null
+echo "$SERVICE 배포 완료: $TAG"
+echo "DEPLOY_RESULT=success"
