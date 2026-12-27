@@ -1,6 +1,6 @@
 # NAT Gateway를 두지 않는다. EC2는 Public Subnet에서 공인 IP로 나가고,
 # RDS는 Private Subnet에서 밖으로 나갈 일이 없다.
-# 같은 계정의 다른 프로젝트 VPC(10.0.0.0/16)와 겹치지 않게 잡는다.
+# 같은 계정의 다른 VPC와 겹치지 않게 잡는다.
 resource "aws_vpc" "main" {
   cidr_block           = "10.20.0.0/16"
   enable_dns_support   = true
