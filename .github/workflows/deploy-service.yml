@@ -19,10 +19,14 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      AWS_ACCOUNT_ID:
+        required: true
 
 permissions:
   contents: read
   id-token: write
+  checks: read
 
 jobs:
   deploy:
@@ -50,6 +54,7 @@ jobs:
         id: target
         env:
           INPUT_SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # checkout이 origin/main을 실행 커밋으로 맞춰 두어서 최신을 다시 받는다.
           git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
@@ -61,6 +66,15 @@ jobs:
           if ! git merge-base --is-ancestor "$sha" origin/main; then
             echo "::error::main에 없는 커밋은 배포하지 않습니다: $sha"
             exit 1
+          fi
+          # 수동 실행은 CI를 다시 돌리지 않으므로, 그 커밋의 CI(job 이름 verify)가 통과했어야 한다.
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select((.name == "verify" or (.name | endswith("/ verify"))) and .conclusion == "success")] | length')
+            if [ "$passed" = 0 ]; then
+              echo "::error::CI를 통과하지 않은 커밋은 수동 배포하지 않습니다: $sha"
+              exit 1
+            fi
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$sha" != "$(git rev-parse origin/main)" ]; then
             echo "main에 더 새 커밋이 있어 배포를 건너뜁니다."

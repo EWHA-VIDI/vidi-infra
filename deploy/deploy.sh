@@ -46,8 +46,15 @@ for key, value in sorted(params.items()):
   chmod 600 "$APP_DIR/$name.env.new"
 }
 
-ENV_NAMES="backend cloudflared"
-render_env backend "$BACKEND_KEYS"
+# 배포하는 서비스의 env만 바꾼다. frontend 배포가 backend 설정을 바꾸면 backend 롤백 기준이 어긋난다.
+if [ "$SERVICE" = backend ]; then
+  ENV_NAMES="backend cloudflared"
+  render_env backend "$BACKEND_KEYS"
+else
+  ENV_NAMES="cloudflared"
+  # compose가 다른 서비스의 env_file도 확인해서 없을 때만 빈 파일을 둔다.
+  [ -f "$APP_DIR/backend.env" ] || install -m 600 /dev/null "$APP_DIR/backend.env"
+fi
 render_env cloudflared "$CLOUDFLARED_KEYS"
 
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"

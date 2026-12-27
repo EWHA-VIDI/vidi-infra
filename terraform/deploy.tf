@@ -199,6 +199,6 @@ resource "aws_iam_role_policy" "ec2_parameters" {
 }
 
 output "github_deploy_role_arns" {
-  description = "서비스별 배포 역할. 각 레포 production Environment에는 계정 ID만 AWS_ACCOUNT_ID secret으로 넣는다"
+  description = "서비스별 배포 역할. GitHub에는 계정 ID만 org secret AWS_ACCOUNT_ID로 넣는다"
   value       = { for k, role in aws_iam_role.github_deploy : k => role.arn }
 }

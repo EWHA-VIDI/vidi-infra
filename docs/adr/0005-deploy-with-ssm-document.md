@@ -11,7 +11,7 @@ frontend와 backend는 각 레포에서 자기 서비스만 배포한다. 두 �
 
 - compose 파일과 배포 스크립트는 이 레포의 `deploy/`에 둔다. Terraform이 두 파일을 서비스별 SSM 문서 `vidi-deploy-frontend`, `vidi-deploy-backend`에 넣는다.
 - 배포 workflow도 이 레포의 `.github/workflows/deploy-service.yml` 하나에 둔다. frontend, backend 레포는 main push에서 자기 CI를 돌린 뒤 이 workflow를 `@main`으로 부른다. 이미지를 ECR에 올리고 자기 서비스 문서에 커밋 SHA만 넘긴다.
-- 역할 ARN은 workflow가 조립하고, 각 레포 production Environment에는 계정 ID만 `AWS_ACCOUNT_ID` secret으로 둔다.
+- 역할 ARN은 workflow가 조립하고, 계정 ID만 org secret `AWS_ACCOUNT_ID`(frontend, backend 레포에만 공개)로 둔다. 계정 ID는 자격 증명이 아니라 공개 로그에 남기지 않으려는 것이라 레포별로 나누지 않는다.
 - GitHub Actions는 OIDC로 레포별 배포 역할을 받는다. 역할은 production Environment에서 실행한 job만 받을 수 있고, 자기 서비스 문서만 실행한다.
 - 배포 결과는 CloudWatch 로그 그룹 `/vidi/deploy`에서 읽는다. `ssm:ListCommandInvocations`는 계정 전체 명령 결과를 보여 줘서 쓰지 않는다.
 - 비밀값은 Parameter Store `/vidi/prod/` 아래에 두고, 배포할 때 EC2가 읽어 env 파일로 쓴다.
