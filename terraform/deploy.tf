@@ -117,6 +117,12 @@ resource "aws_ssm_document" "deploy" {
         description    = "배포할 커밋 SHA(40자)"
         allowedPattern = "^[0-9a-f]{40}$"
       }
+      RequiredKeys = {
+        type           = "String"
+        description    = "Parameter Store에 있어야 하는 키 목록. 비우면 deploy.sh 기본 목록"
+        default        = ""
+        allowedPattern = "^[A-Z0-9_ ]{0,2000}$"
+      }
     }
     mainSteps = [{
       action = "aws:runShellScript"
@@ -131,7 +137,7 @@ resource "aws_ssm_document" "deploy" {
           "echo '${filebase64("${path.module}/../deploy/compose.yml")}' | base64 -d > /opt/vidi/compose.yml",
           "echo '${filebase64("${path.module}/../deploy/deploy.sh")}' | base64 -d > /opt/vidi/deploy.sh",
           "chmod 700 /opt/vidi/deploy.sh",
-          "/opt/vidi/deploy.sh ${each.key} '{{ ImageTag }}'",
+          "/opt/vidi/deploy.sh ${each.key} '{{ ImageTag }}' '{{ RequiredKeys }}'",
         ]
       }
     }]

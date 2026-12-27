@@ -1,5 +1,5 @@
 #!/bin/bash
-# 사용법: deploy.sh <frontend|backend> <이미지 태그>
+# 사용법: deploy.sh <frontend|backend> <이미지 태그> [필수 키 목록]
 # 끝날 때 출력하는 결과 줄을 workflow가 읽는다.
 #   DEPLOY_RESULT=success              새 버전으로 바뀜
 #   DEPLOY_RESULT=failure-unchanged    바꾸기 전에 멈춤. 떠 있던 버전 그대로
@@ -17,8 +17,8 @@ HEALTH_TRIES=24
 TAGS_FILE="$APP_DIR/tags.env"
 CANDIDATE_FILE="$APP_DIR/tags.env.candidate"
 
-# 없으면 배포를 멈추는 키. backend에 필수 환경변수가 늘면 같이 추가한다(vidi-backend docs/deployment.md).
-BACKEND_KEYS="DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET CORS_ALLOWED_ORIGINS"
+# 없으면 배포를 멈추는 키. 배포 workflow가 그 커밋의 vidi-backend .env.example에서 읽어 넘긴다.
+BACKEND_KEYS="${3:-}"
 CLOUDFLARED_KEYS="TUNNEL_TOKEN"
 
 RESULT=failure-unchanged
@@ -49,6 +49,10 @@ for key, value in sorted(params.items()):
 
 # 배포하는 서비스의 env만 바꾼다. frontend 배포가 backend 설정을 바꾸면 backend 롤백 기준이 어긋난다.
 if [ "$SERVICE" = backend ]; then
+  if [ -z "$BACKEND_KEYS" ]; then
+    echo "필수 키 목록이 비어 있다. vidi-backend .env.example을 확인한다." >&2
+    exit 1
+  fi
   ENV_NAMES="backend cloudflared"
   render_env backend "$BACKEND_KEYS"
 else

@@ -154,10 +154,11 @@ run "deploy_is_limited" {
     condition = alltrue([
       for k, doc in aws_ssm_document.deploy : (
         jsondecode(doc.content).parameters.ImageTag.allowedPattern == "^[0-9a-f]{40}$" &&
-        length(keys(jsondecode(doc.content).parameters)) == 1
+        jsondecode(doc.content).parameters.RequiredKeys.allowedPattern == "^[A-Z0-9_ ]{0,2000}$" &&
+        length(keys(jsondecode(doc.content).parameters)) == 2
       )
     ])
-    error_message = "배포 문서는 커밋 SHA 하나만 받는다."
+    error_message = "배포 문서는 커밋 SHA와 대문자 키 목록만 받는다. 따옴표가 들어가면 서버 명령에 끼어들 수 있다."
   }
 
   assert {
