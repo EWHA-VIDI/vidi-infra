@@ -34,7 +34,7 @@ jobs:
       - name: Validate
         run: terraform -chdir=terraform validate
 
-      # mock provider로 plan을 만들어 팀 규칙을 검사한다. AWS 자격 증명이 필요 없다.
+      # AWS 없이 mock으로 팀 규칙을 검사한다.
       - name: Test
         run: terraform -chdir=terraform test
 

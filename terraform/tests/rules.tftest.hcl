@@ -1,5 +1,4 @@
-# AWS에 접속하지 않고 plan으로 팀 규칙을 검사한다(terraform test, mock provider).
-# 값을 바꾸려다 여기서 막히면 AGENTS.md와 ADR을 먼저 읽는다.
+# AWS 없이 mock provider로 팀 규칙을 검사한다. 막히면 AGENTS.md와 ADR부터 본다.
 
 mock_provider "aws" {
   mock_data "aws_availability_zones" {
@@ -26,9 +25,9 @@ mock_provider "aws" {
   }
 }
 
-# EC2 보안 그룹에 인바운드 규칙 리소스가 새로 생기는 것은 테스트로 찾을 수 없다(리소스 목록을 볼 수 없음). 리뷰로 막는다.
+# EC2 보안 그룹에 인바운드 규칙이 추가되는 것은 잡지 못한다.
 run "database_accepts_only_server" {
-  # 보안 그룹 ID를 비교하려면 mock 값이 채워져야 해서 apply로 돌린다. AWS에는 접속하지 않는다.
+  # 보안 그룹 ID를 비교하려고 mock apply로 돌린다.
   command = apply
 
   assert {
@@ -142,7 +141,7 @@ run "deploy_is_limited" {
   }
 
   assert {
-    # 모든 허용문이 aud와 sub를 정확히 일치(StringEquals)로 검사해야 한다. StringLike나 조건 없는 허용문이 생기면 실패한다.
+    # 모든 허용문이 aud와 sub를 StringEquals로 검사해야 한다.
     condition = alltrue([
       for svc, doc in data.aws_iam_policy_document.github_deploy_assume : length(doc.statement) > 0 && alltrue([
         for s in doc.statement : (
@@ -171,7 +170,7 @@ run "deploy_is_limited" {
         jsondecode(doc.content).parameters.RequiredKeys.allowedPattern == "^[A-Z0-9_ ]*$" &&
         jsondecode(doc.content).parameters.RequiredKeys.maxChars == 2000 &&
         length(keys(jsondecode(doc.content).parameters)) == 2 &&
-        # SSM Agent와 같은 Go 정규식으로 컴파일되는지 본다(반복 횟수 1000 초과 등). regex()는 매치가 없으면 오류라 regexall을 쓴다.
+        # SSM Agent와 같은 Go 정규식으로 컴파일되는지 본다.
         alltrue([for p in values(jsondecode(doc.content).parameters) : can(regexall(p.allowedPattern, ""))])
       )
     ])
@@ -203,11 +202,10 @@ run "deploy_is_limited" {
   }
 }
 
-# 서버에 실제로 쓰이는 compose 파일(배포 문서에 들어간 내용)을 검사한다.
+# 배포 문서에 들어가 서버에 쓰이는 compose 파일을 검사한다.
 run "compose_keeps_cross_repo_contract" {
   command = plan
 
-  # 문서의 "echo '<base64>' | base64 -d > /opt/vidi/compose.yml" 줄에서 base64 부분을 꺼낸다.
   assert {
     condition = alltrue([
       for k, doc in aws_ssm_document.deploy : contains(

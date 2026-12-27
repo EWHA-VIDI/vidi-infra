@@ -47,7 +47,7 @@ for key, value in sorted(params.items()):
   chmod 600 "$APP_DIR/$name.env.new"
 }
 
-# 배포하는 서비스의 env만 바꾼다. frontend 배포가 backend 설정을 바꾸면 backend 롤백 기준이 어긋난다.
+# 배포하는 서비스의 env만 바꿔서 다른 서비스의 롤백 기준을 유지한다.
 if [ "$SERVICE" = backend ]; then
   read -ra backend_key_list <<<"$BACKEND_KEYS"
   if [ "${#backend_key_list[@]}" -eq 0 ]; then
@@ -58,7 +58,7 @@ if [ "$SERVICE" = backend ]; then
   render_env backend "$BACKEND_KEYS"
 else
   ENV_NAMES="cloudflared"
-  # compose가 다른 서비스의 env_file도 확인해서 없을 때만 빈 파일을 둔다.
+  # compose가 다른 서비스의 env_file도 확인한다.
   [ -f "$APP_DIR/backend.env" ] || install -m 600 /dev/null "$APP_DIR/backend.env"
 fi
 render_env cloudflared "$CLOUDFLARED_KEYS"
@@ -87,7 +87,7 @@ compose() {
 
 healthy() {
   case "$SERVICE" in
-    # pipefail 아래에서 grep -q로 받으면 curl이 SIGPIPE로 실패할 수 있어 변수로 받는다.
+    # grep -q는 pipefail에서 curl SIGPIPE로 실패할 수 있다.
     backend) [[ "$(curl -fsS --max-time 5 http://127.0.0.1:8080/actuator/health)" == *'"status":"UP"'* ]] ;;
     frontend) curl -fsS --max-time 5 http://127.0.0.1:8081/healthz >/dev/null ;;
   esac
