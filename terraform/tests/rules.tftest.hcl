@@ -1,0 +1,205 @@
+# AWS에 접속하지 않고 plan으로 팀 규칙을 검사한다(terraform test, mock provider).
+# 값을 바꾸려다 여기서 막히면 AGENTS.md와 ADR을 먼저 읽는다.
+
+mock_provider "aws" {
+  mock_data "aws_availability_zones" {
+    defaults = {
+      names = ["ap-northeast-2a", "ap-northeast-2c"]
+    }
+  }
+
+  # mock이 임의 문자열을 넣으면 IAM 리소스가 JSON 검사에서 실패한다.
+  mock_data "aws_iam_policy_document" {
+    defaults = {
+      json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    }
+  }
+
+  mock_resource "aws_db_instance" {
+    defaults = {
+      master_user_secret = [{
+        kms_key_id    = "mock"
+        secret_arn    = "arn:aws:secretsmanager:ap-northeast-2:000000000000:secret:mock"
+        secret_status = "active"
+      }]
+    }
+  }
+}
+
+run "network_has_no_inbound_to_server" {
+  command = plan
+
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.rds_from_ec2.from_port == 3306 && aws_vpc_security_group_ingress_rule.rds_from_ec2.to_port == 3306
+    error_message = "RDS 보안 그룹은 3306만 연다."
+  }
+
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.rds_from_ec2.cidr_ipv4 == null
+    error_message = "RDS는 IP 대역이 아니라 EC2 보안 그룹에서만 받는다."
+  }
+}
+
+run "database_is_private_and_cheap" {
+  command = plan
+
+  assert {
+    condition     = aws_db_instance.main.publicly_accessible == false
+    error_message = "RDS를 공개하지 않는다."
+  }
+
+  assert {
+    condition     = aws_db_instance.main.storage_encrypted
+    error_message = "RDS 저장소를 암호화한다."
+  }
+
+  assert {
+    condition     = aws_db_instance.main.multi_az == false
+    error_message = "비용 때문에 단일 AZ로 둔다."
+  }
+
+  assert {
+    condition     = aws_db_instance.main.backup_retention_period <= 1
+    error_message = "무료 플랜 계정은 백업 보관이 1일을 넘으면 RDS 생성이 거부된다."
+  }
+
+  assert {
+    condition     = aws_db_instance.main.skip_final_snapshot
+    error_message = "지울 때 유료로 남는 최종 스냅샷을 만들지 않는다."
+  }
+
+  assert {
+    condition     = aws_db_instance.main.manage_master_user_password
+    error_message = "마스터 비밀번호를 코드와 state에 두지 않는다."
+  }
+}
+
+run "server_is_arm_with_imdsv2" {
+  command = plan
+
+  assert {
+    condition     = startswith(aws_instance.app.instance_type, "t4g.") && endswith(data.aws_ssm_parameter.al2023_ami.name, "arm64")
+    error_message = "EC2와 AMI는 ARM이다. 바꾸면 frontend, backend 이미지 빌드 플랫폼도 바꾼다."
+  }
+
+  assert {
+    condition     = aws_instance.app.metadata_options[0].http_tokens == "required"
+    error_message = "IMDSv2만 허용한다."
+  }
+
+  assert {
+    condition     = aws_instance.app.metadata_options[0].http_put_response_hop_limit == 2
+    error_message = "backend 컨테이너가 EC2 역할을 쓰려면 hop 2가 필요하다."
+  }
+}
+
+run "buckets_are_private" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for b in [aws_s3_bucket_public_access_block.data, aws_s3_bucket_public_access_block.signup_docs] :
+      b.block_public_acls && b.block_public_policy && b.ignore_public_acls && b.restrict_public_buckets
+    ])
+    error_message = "두 버킷 모두 퍼블릭 접근을 막는다."
+  }
+}
+
+run "only_final_manifest_triggers_queue" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for q in aws_s3_bucket_notification.data.queue : q.filter_prefix == "runs/" && q.filter_suffix != "manifest.json" && endswith(q.filter_suffix, "/${var.final_manifest_name}")
+    ])
+    error_message = "수집기의 manifest.json과 섞이지 않게 최종 manifest만 큐로 보낸다."
+  }
+}
+
+run "collector_manifest_name_is_rejected" {
+  command = plan
+
+  variables {
+    final_manifest_name = "manifest.json"
+  }
+
+  expect_failures = [var.final_manifest_name]
+}
+
+run "deploy_is_limited" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for r in aws_ecr_repository.app : r.image_tag_mutability == "IMMUTABLE"])
+    error_message = "롤백할 때 같은 태그가 같은 이미지이도록 태그 덮어쓰기를 막는다."
+  }
+
+  assert {
+    condition = alltrue([
+      for svc, doc in data.aws_iam_policy_document.github_deploy_assume : anytrue([
+        for s in doc.statement : anytrue([
+          for c in s.condition : c.variable == "token.actions.githubusercontent.com:sub" && alltrue([for v in c.values : can(regex("^repo:EWHA-VIDI@[0-9]+/vidi-${svc}@[0-9]+:environment:production$", v))])
+        ])
+      ])
+    ])
+    error_message = "배포 역할은 불변 sub 형식의 production Environment job만 받는다."
+  }
+
+  assert {
+    condition     = keys(aws_iam_role.github_deploy) == ["backend", "frontend"] && alltrue([for k, r in aws_iam_role.github_deploy : r.name == "vidi-deploy-${k}"])
+    error_message = "deploy-service.yml이 역할 이름을 vidi-deploy-<서비스>로 조립한다."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, doc in aws_ssm_document.deploy : (
+        jsondecode(doc.content).parameters.ImageTag.allowedPattern == "^[0-9a-f]{40}$" &&
+        length(keys(jsondecode(doc.content).parameters)) == 1
+      )
+    ])
+    error_message = "배포 문서는 커밋 SHA 하나만 받는다."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, doc in aws_ssm_document.deploy : (
+        index(jsondecode(doc.content).mainSteps[0].inputs.runCommand, "exec 9>/opt/vidi/deploy.lock") <
+        min([for i, c in jsondecode(doc.content).mainSteps[0].inputs.runCommand : i if strcontains(c, "base64 -d")]...)
+      )
+    ])
+    error_message = "배포 문서는 잠금을 잡은 뒤에 서버 파일을 쓴다."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.ec2_parameters.statement : s.effect == "Deny" && length(s.not_resources) > 0
+    ])
+    error_message = "EC2가 /vidi 밖의 Parameter Store 값을 읽지 못하게 막는다."
+  }
+}
+
+# 서버에 실제로 쓰이는 compose 파일(배포 문서에 들어간 내용)을 검사한다.
+run "compose_keeps_cross_repo_contract" {
+  command = plan
+
+  # 문서의 "echo '<base64>' | base64 -d > /opt/vidi/compose.yml" 줄에서 base64 부분을 꺼낸다.
+  assert {
+    condition = alltrue([
+      for k, doc in aws_ssm_document.deploy : contains(
+        yamldecode(base64decode(split("'", [for c in jsondecode(doc.content).mainSteps[0].inputs.runCommand : c if endswith(c, "/opt/vidi/compose.yml")][0])[1])).services.backend.ports,
+        "127.0.0.1:8080:8080"
+      )
+    ])
+    error_message = "vidi-frontend의 nginx.conf가 backend:8080으로 API를 넘긴다."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, doc in aws_ssm_document.deploy : try(
+        yamldecode(base64decode(split("'", [for c in jsondecode(doc.content).mainSteps[0].inputs.runCommand : c if endswith(c, "/opt/vidi/compose.yml")][0])[1])).services.backend.mem_limit,
+        null
+      ) != null
+    ])
+    error_message = "backend 이미지가 MaxRAMPercentage=75라 메모리 제한을 건다."
+  }
+}
