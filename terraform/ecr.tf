@@ -1,4 +1,3 @@
-# frontend, backend 이미지 저장소. 각 레포의 배포 workflow가 커밋 SHA를 태그로 올린다.
 locals {
   app_services = toset(["frontend", "backend"])
 }
@@ -7,7 +6,7 @@ resource "aws_ecr_repository" "app" {
   for_each = local.app_services
 
   name = "vidi-${each.key}"
-  # 같은 태그를 다시 올리지 못하게 해서, 롤백할 때 받은 이미지가 그때와 같음을 보장한다.
+  # 롤백할 때 같은 태그가 같은 이미지임을 보장한다.
   image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
@@ -33,7 +32,6 @@ resource "aws_ecr_lifecycle_policy" "app" {
   })
 }
 
-# EC2가 이미지를 받을 권한
 data "aws_iam_policy_document" "ec2_ecr_pull" {
   statement {
     sid       = "EcrLogin"

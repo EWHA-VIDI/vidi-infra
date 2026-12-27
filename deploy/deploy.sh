@@ -1,16 +1,11 @@
 #!/bin/bash
-# 서비스 하나를 새 이미지로 바꾸고, 헬스체크에 실패하면 이전 이미지와 이전 설정으로 되돌린다.
-# SSM 문서 vidi-deploy-<서비스>가 배포 잠금을 잡은 뒤 root로 실행한다.
 # 사용법: deploy.sh <frontend|backend> <이미지 태그>
-#
-# 끝날 때 결과를 한 줄 출력하고, workflow가 이 줄로 결과를 판단한다.
+# 끝날 때 출력하는 결과 줄을 workflow가 읽는다.
 #   DEPLOY_RESULT=success              새 버전으로 바뀜
 #   DEPLOY_RESULT=failure-unchanged    바꾸기 전에 멈춤. 떠 있던 버전 그대로
 #   DEPLOY_RESULT=failure-rolled-back  새 버전이 실패해 이전 버전으로 되돌렸고, 이전 버전이 정상
 #   DEPLOY_RESULT=failure-down         되돌리지 못했거나 이전 버전이 없음. 서비스가 내려가 있을 수 있음
 #   DEPLOY_RESULT=failure-tunnel       새 버전은 정상이지만 cloudflared를 띄우지 못함
-#
-# 시간 상한(SSM 문서 timeoutSeconds 1500초 안에서): 잠금 대기 300초, 헬스체크 최대 약 240초씩 두 번.
 set -euo pipefail
 
 SERVICE="$1"
@@ -22,7 +17,6 @@ HEALTH_TRIES=24
 TAGS_FILE="$APP_DIR/tags.env"
 CANDIDATE_FILE="$APP_DIR/tags.env.candidate"
 
-# 서비스별로 Parameter Store에 있어야 하는 키. 하나라도 없으면 배포하지 않는다.
 BACKEND_KEYS="DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET CORS_ALLOWED_ORIGINS"
 CLOUDFLARED_KEYS="TUNNEL_TOKEN"
 
@@ -32,9 +26,7 @@ trap 'echo "DEPLOY_RESULT=$RESULT"' EXIT
 cd "$APP_DIR"
 rm -f "$APP_DIR"/*.env.new "$CANDIDATE_FILE" 2>/dev/null || true
 
-# Parameter Store의 /vidi/prod/<이름>/ 아래 값을 <이름>.env.new로 쓴다.
-# compose는 따옴표 없는 값의 $를 변수로 해석하므로 작은따옴표로 감싼다.
-# 줄바꿈이나 작은따옴표가 든 값은 env 파일에 그대로 쓸 수 없어 배포를 멈춘다.
+# compose가 따옴표 없는 값의 $를 변수로 해석해서 작은따옴표로 감싼다.
 render_env() {
   local name="$1" required="$2"
   aws ssm get-parameters-by-path --region "$REGION" --path "$PARAM_PATH/$name" \
@@ -63,7 +55,7 @@ REGISTRY="$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com"
 aws ecr get-login-password --region "$REGION" |
   docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
 
-# tags.env에는 지금 정상으로 떠 있는 태그만 둔다. 새 태그는 헬스체크를 통과한 뒤에 확정한다.
+# tags.env에는 정상으로 떠 있는 태그만 둔다.
 touch "$TAGS_FILE"
 TAG_KEY="$(echo "$SERVICE" | tr '[:lower:]' '[:upper:]')_TAG"
 PREVIOUS_TAG="$(sed -n "s/^${TAG_KEY}=//p" "$TAGS_FILE")"
@@ -98,7 +90,6 @@ wait_healthy() {
   return 1
 }
 
-# 새 설정을 적용하기 전 상태로 env 파일을 백업하고, 실패하면 되돌린다.
 backup_env() {
   for name in $ENV_NAMES; do
     if [ -f "$APP_DIR/$name.env" ]; then
@@ -153,7 +144,7 @@ if ! compose "$CANDIDATE_FILE" up -d --no-deps --force-recreate "$SERVICE"; then
 fi
 
 if ! wait_healthy; then
-  # 컨테이너 로그는 공개 workflow 로그로 나가지 않게 출력하지 않는다. 서버에서 docker compose logs로 본다.
+  # 컨테이너 로그는 공개 workflow 로그에 남기지 않는다.
   echo "$SERVICE 헬스체크 실패." >&2
   rollback
 fi

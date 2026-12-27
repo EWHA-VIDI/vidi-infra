@@ -1,5 +1,3 @@
-# 운영 서버(EC2)에서 실행하는 compose 파일.
-# 배포할 때 SSM 문서 vidi-deploy-<서비스>가 /opt/vidi에 이 파일을 쓰고 deploy.sh를 실행한다.
 # 서비스 이름 backend와 포트 8080은 vidi-frontend의 nginx.conf가 쓰므로 바꾸지 않는다.
 name: vidi
 
@@ -7,7 +5,7 @@ services:
   frontend:
     image: ${REGISTRY}/vidi-frontend:${FRONTEND_TAG:-none}
     restart: unless-stopped
-    # 헬스체크용으로 서버 안(loopback)에만 연다. 외부 요청은 cloudflared가 넘긴다.
+    # 헬스체크용. 서버 안에서만 열린다.
     ports:
       - "127.0.0.1:8081:80"
     mem_limit: 128m
@@ -20,10 +18,9 @@ services:
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "127.0.0.1:8080:8080"
-    # 이미지가 MaxRAMPercentage=75로 실행되어 제한이 없으면 힙이 서버 메모리의 75%까지 커진다.
+    # 이미지가 MaxRAMPercentage=75라 제한이 없으면 힙이 서버 메모리 기준으로 잡힌다.
     mem_limit: 1g
 
-  # Cloudflare Tunnel. 서버가 Cloudflare로 연결을 열어 두고 그 연결로 요청을 받는다.
   # 도메인과 전달 주소(http://frontend:80)는 Cloudflare 대시보드에서 설정한다.
   cloudflared:
     image: cloudflare/cloudflared:2026.12.2
