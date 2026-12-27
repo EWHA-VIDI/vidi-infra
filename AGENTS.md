@@ -25,4 +25,6 @@ VIDI가 함께 쓰는 AWS 리소스와 배포 설정을 관리한다. 앱 코드
 - **최신 AMI를 조회해서 쓰면 `ignore_changes = [ami]`를 넣는다.** 없으면 새 AMI가 나올 때 EC2가 교체된다.
 - **실행 중인 EC2의 `user_data`를 고치지 않는다.** 기본 설정에서는 서버가 재시작되고 바뀐 스크립트는 다시 실행되지 않는다.
 - **GitHub Environment는 배포 워크플로보다 먼저 만든다.** 없으면 브랜치 제한이 없는 Environment가 자동으로 생긴다.
+- **GitHub OIDC 공급자를 Terraform으로 만들지 않는다.** URL당 계정에 하나뿐인데 다른 프로젝트가 이미 만들어서, `deploy.tf`는 data로 참조한다.
+- **배포 역할의 신뢰 조건은 불변 `sub` 형식(`repo:조직@ID/레포@ID:environment:production`)으로 쓴다.** 예전 형식으로 쓰면 `AssumeRoleWithWebIdentity`가 거부된다.
 - **Git Bash에서 `/vidi/...` 같은 인자를 넘길 때 `MSYS_NO_PATHCONV=1`을 붙인다.** 없으면 Windows 경로로 바뀐다.
