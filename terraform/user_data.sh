@@ -2,7 +2,12 @@
 # EC2를 처음 만들 때 한 번만 실행된다. 고쳐도 실행 중인 서버에는 반영되지 않는다.
 set -euo pipefail
 
-dnf install -y docker
+# 부팅 직후 네트워크가 늦게 잡힐 수 있어 몇 번 다시 시도한다.
+for attempt in 1 2 3 4 5; do
+  dnf install -y docker && break
+  [ "$attempt" = 5 ] && exit 1
+  sleep 15
+done
 systemctl enable --now docker
 usermod -aG docker ssm-user 2>/dev/null || true
 

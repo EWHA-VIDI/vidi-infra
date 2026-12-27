@@ -43,6 +43,9 @@ resource "aws_instance" "app" {
 
   metadata_options {
     http_tokens = "required"
+    # backend 컨테이너가 S3·SQS에 접근할 때 이 EC2 역할을 쓰므로 컨테이너에서 IMDS에 닿아야 한다(hop 2).
+    # 같은 서버의 frontend, cloudflared 컨테이너도 역할을 받을 수 있다는 점은 감수한다.
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {
@@ -56,6 +59,9 @@ resource "aws_instance" "app" {
   tags = {
     Name = "vidi-app"
   }
+
+  # 인터넷 경로가 생기기 전에 부팅하면 user_data의 Docker 설치가 실패하고 다시 실행되지 않는다.
+  depends_on = [aws_route_table_association.public]
 
   lifecycle {
     # 새 AMI가 나오거나 스크립트를 고쳐도 서버를 교체하지 않는다.
