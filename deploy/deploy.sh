@@ -17,6 +17,7 @@ HEALTH_TRIES=24
 TAGS_FILE="$APP_DIR/tags.env"
 CANDIDATE_FILE="$APP_DIR/tags.env.candidate"
 
+# 없으면 배포를 멈추는 키. backend에 필수 환경변수가 늘면 같이 추가한다(vidi-backend docs/deployment.md).
 BACKEND_KEYS="DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET CORS_ALLOWED_ORIGINS"
 CLOUDFLARED_KEYS="TUNNEL_TOKEN"
 
