@@ -1,11 +1,9 @@
-# 계정에 있는 다른 RDS는 다른 프로젝트 것이라 쓰지 않는다.
-# 비용을 줄이려고 단일 AZ, 가장 작은 인스턴스로 둔다.
 resource "aws_db_subnet_group" "main" {
   name       = "vidi"
   subnet_ids = aws_subnet.private[*].id
 }
 
-# 마스터 비밀번호는 RDS가 Secrets Manager에 만들고 돌린다. 코드와 state에 남지 않는다.
+# 마스터 비밀번호는 RDS가 Secrets Manager에 만들어 state에 남지 않는다.
 resource "aws_db_instance" "main" {
   identifier     = "vidi"
   engine         = "mysql"

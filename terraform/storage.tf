@@ -37,9 +37,7 @@ output "signup_docs_bucket_name" {
   value       = aws_s3_bucket.signup_docs.bucket
 }
 
-# backend(EC2) 권한.
-# 분석 결과는 manifest에 적힌 파일을 읽어 적재만 하므로 runs/ 읽기만 준다.
-# 가입 서류는 저장·조회와 재신청 시 교체가 필요해 읽기·쓰기·삭제를 준다.
+# backend: 분석 결과는 읽기만, 가입 서류는 재신청 시 교체가 있어 삭제까지 준다.
 data "aws_iam_policy_document" "ec2_storage" {
   statement {
     sid       = "ListDataRuns"

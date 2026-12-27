@@ -1,6 +1,4 @@
-# NAT Gateway를 두지 않는다. EC2는 Public Subnet에서 공인 IP로 나가고,
-# RDS는 Private Subnet에서 밖으로 나갈 일이 없다.
-# 같은 계정의 다른 VPC와 겹치지 않게 잡는다.
+# NAT Gateway 없이 EC2는 공인 IP로 나간다.
 resource "aws_vpc" "main" {
   cidr_block           = "10.20.0.0/16"
   enable_dns_support   = true
@@ -68,7 +66,6 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# 밖으로 나가는 경로가 없다.
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
@@ -84,7 +81,6 @@ resource "aws_route_table_association" "private" {
   route_table_id = aws_route_table.private.id
 }
 
-# S3 트래픽을 인터넷 대신 VPC 안에서 보낸다. 요금이 없다.
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.main.id
   service_name      = "com.amazonaws.ap-northeast-2.s3"
@@ -96,15 +92,13 @@ resource "aws_vpc_endpoint" "s3" {
   }
 }
 
-# 인바운드 규칙을 두지 않는다. 접속은 SSM으로 하고,
-# 웹 요청은 Cloudflare Tunnel(cloudflared가 밖으로 연 연결)로 받는다.
+# 인바운드 규칙 없음. 접속은 SSM, 웹 요청은 Cloudflare Tunnel로 받는다.
 resource "aws_security_group" "ec2" {
   name        = "vidi-ec2"
   description = "VIDI app server"
   vpc_id      = aws_vpc.main.id
 }
 
-# SSM, ECR, Cloudflare Tunnel(7844) 모두 밖으로 나가는 연결이다.
 resource "aws_vpc_security_group_egress_rule" "ec2_all" {
   security_group_id = aws_security_group.ec2.id
   description       = "All outbound"
