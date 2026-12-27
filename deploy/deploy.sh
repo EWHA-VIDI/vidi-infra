@@ -49,7 +49,8 @@ for key, value in sorted(params.items()):
 
 # 배포하는 서비스의 env만 바꾼다. frontend 배포가 backend 설정을 바꾸면 backend 롤백 기준이 어긋난다.
 if [ "$SERVICE" = backend ]; then
-  if [ -z "$BACKEND_KEYS" ]; then
+  read -ra backend_key_list <<<"$BACKEND_KEYS"
+  if [ "${#backend_key_list[@]}" -eq 0 ]; then
     echo "필수 키 목록이 비어 있다. vidi-backend .env.example을 확인한다." >&2
     exit 1
   fi

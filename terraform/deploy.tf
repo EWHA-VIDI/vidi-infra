@@ -118,10 +118,12 @@ resource "aws_ssm_document" "deploy" {
         allowedPattern = "^[0-9a-f]{40}$"
       }
       RequiredKeys = {
-        type           = "String"
-        description    = "Parameter Store에 있어야 하는 키 목록. 비우면 deploy.sh 기본 목록"
-        default        = ""
-        allowedPattern = "^[A-Z0-9_ ]{0,2000}$"
+        type        = "String"
+        description = "Parameter Store에 있어야 하는 키 목록(공백 구분). backend는 비어 있으면 배포하지 않는다"
+        default     = ""
+        # SSM Agent 정규식은 반복 횟수 한도가 1000이라 길이는 maxChars로 따로 제한한다.
+        allowedPattern = "^[A-Z0-9_ ]*$"
+        maxChars       = 2000
       }
     }
     mainSteps = [{

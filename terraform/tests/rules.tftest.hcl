@@ -26,8 +26,10 @@ mock_provider "aws" {
   }
 }
 
-run "network_has_no_inbound_to_server" {
-  command = plan
+# EC2 보안 그룹에 인바운드 규칙 리소스가 새로 생기는 것은 테스트로 찾을 수 없다(리소스 목록을 볼 수 없음). 리뷰로 막는다.
+run "database_accepts_only_server" {
+  # 보안 그룹 ID를 비교하려면 mock 값이 채워져야 해서 apply로 돌린다. AWS에는 접속하지 않는다.
+  command = apply
 
   assert {
     condition     = aws_vpc_security_group_ingress_rule.rds_from_ec2.from_port == 3306 && aws_vpc_security_group_ingress_rule.rds_from_ec2.to_port == 3306
@@ -35,7 +37,12 @@ run "network_has_no_inbound_to_server" {
   }
 
   assert {
-    condition     = aws_vpc_security_group_ingress_rule.rds_from_ec2.cidr_ipv4 == null
+    condition = (
+      aws_vpc_security_group_ingress_rule.rds_from_ec2.security_group_id == aws_security_group.rds.id &&
+      aws_vpc_security_group_ingress_rule.rds_from_ec2.referenced_security_group_id == aws_security_group.ec2.id &&
+      aws_vpc_security_group_ingress_rule.rds_from_ec2.cidr_ipv4 == null &&
+      aws_vpc_security_group_ingress_rule.rds_from_ec2.cidr_ipv6 == null
+    )
     error_message = "RDS는 IP 대역이 아니라 EC2 보안 그룹에서만 받는다."
   }
 }
@@ -109,8 +116,8 @@ run "only_final_manifest_triggers_queue" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for q in aws_s3_bucket_notification.data.queue : q.filter_prefix == "runs/" && q.filter_suffix != "manifest.json" && endswith(q.filter_suffix, "/${var.final_manifest_name}")
+    condition = length(aws_s3_bucket_notification.data.queue) == 1 && alltrue([
+      for q in aws_s3_bucket_notification.data.queue : q.filter_prefix == "runs/" && q.filter_suffix == "/${var.final_manifest_name}" && var.final_manifest_name != "manifest.json"
     ])
     error_message = "수집기의 manifest.json과 섞이지 않게 최종 manifest만 큐로 보낸다."
   }
@@ -135,11 +142,18 @@ run "deploy_is_limited" {
   }
 
   assert {
+    # 모든 허용문이 aud와 sub를 정확히 일치(StringEquals)로 검사해야 한다. StringLike나 조건 없는 허용문이 생기면 실패한다.
     condition = alltrue([
-      for svc, doc in data.aws_iam_policy_document.github_deploy_assume : anytrue([
-        for s in doc.statement : anytrue([
-          for c in s.condition : c.variable == "token.actions.githubusercontent.com:sub" && alltrue([for v in c.values : can(regex("^repo:EWHA-VIDI@[0-9]+/vidi-${svc}@[0-9]+:environment:production$", v))])
-        ])
+      for svc, doc in data.aws_iam_policy_document.github_deploy_assume : length(doc.statement) > 0 && alltrue([
+        for s in doc.statement : (
+          anytrue([
+            for c in s.condition : c.test == "StringEquals" && c.variable == "token.actions.githubusercontent.com:aud" && toset(c.values) == toset(["sts.amazonaws.com"])
+          ]) &&
+          anytrue([
+            for c in s.condition : c.test == "StringEquals" && c.variable == "token.actions.githubusercontent.com:sub" && length(c.values) > 0 && alltrue([for v in c.values : can(regex("^repo:EWHA-VIDI@[0-9]+/vidi-${svc}@[0-9]+:environment:production$", v))])
+          ]) &&
+          alltrue([for c in s.condition : c.test == "StringEquals"])
+        )
       ])
     ])
     error_message = "배포 역할은 불변 sub 형식의 production Environment job만 받는다."
@@ -154,8 +168,11 @@ run "deploy_is_limited" {
     condition = alltrue([
       for k, doc in aws_ssm_document.deploy : (
         jsondecode(doc.content).parameters.ImageTag.allowedPattern == "^[0-9a-f]{40}$" &&
-        jsondecode(doc.content).parameters.RequiredKeys.allowedPattern == "^[A-Z0-9_ ]{0,2000}$" &&
-        length(keys(jsondecode(doc.content).parameters)) == 2
+        jsondecode(doc.content).parameters.RequiredKeys.allowedPattern == "^[A-Z0-9_ ]*$" &&
+        jsondecode(doc.content).parameters.RequiredKeys.maxChars == 2000 &&
+        length(keys(jsondecode(doc.content).parameters)) == 2 &&
+        # SSM Agent와 같은 Go 정규식으로 컴파일되는지 본다(반복 횟수 1000 초과 등). regex()는 매치가 없으면 오류라 regexall을 쓴다.
+        alltrue([for p in values(jsondecode(doc.content).parameters) : can(regexall(p.allowedPattern, ""))])
       )
     ])
     error_message = "배포 문서는 커밋 SHA와 대문자 키 목록만 받는다. 따옴표가 들어가면 서버 명령에 끼어들 수 있다."
@@ -165,6 +182,8 @@ run "deploy_is_limited" {
     condition = alltrue([
       for k, doc in aws_ssm_document.deploy : (
         index(jsondecode(doc.content).mainSteps[0].inputs.runCommand, "exec 9>/opt/vidi/deploy.lock") <
+        min([for i, c in jsondecode(doc.content).mainSteps[0].inputs.runCommand : i if startswith(c, "flock -w ")]...) &&
+        min([for i, c in jsondecode(doc.content).mainSteps[0].inputs.runCommand : i if startswith(c, "flock -w ")]...) <
         min([for i, c in jsondecode(doc.content).mainSteps[0].inputs.runCommand : i if strcontains(c, "base64 -d")]...)
       )
     ])
@@ -173,7 +192,12 @@ run "deploy_is_limited" {
 
   assert {
     condition = anytrue([
-      for s in data.aws_iam_policy_document.ec2_parameters.statement : s.effect == "Deny" && length(s.not_resources) > 0
+      for s in data.aws_iam_policy_document.ec2_parameters.statement : (
+        s.effect == "Deny" &&
+        length(setsubtract(["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"], s.actions)) == 0 &&
+        length(s.not_resources) > 0 &&
+        alltrue([for r in s.not_resources : endswith(r, ":parameter/vidi") || endswith(r, ":parameter/vidi/*")])
+      )
     ])
     error_message = "EC2가 /vidi 밖의 Parameter Store 값을 읽지 못하게 막는다."
   }
