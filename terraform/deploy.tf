@@ -5,8 +5,9 @@
 # aws_caller_identity.current는 sqs.tf에 있다.
 data "aws_region" "current" {}
 
-# GitHub OIDC 공급자는 URL당 계정에 하나만 만들 수 있다.
-# 이 계정에는 다른 프로젝트가 만든 공급자가 이미 있어 참조만 한다.
+# GitHub OIDC 공급자는 AWS 계정에 URL당 하나만 둘 수 있고, 계정 안의 모든 GitHub 배포 역할이 같이 쓴다.
+# 이 계정에는 이미 공급자가 있어 만들지 않고 참조한다.
+# 공급자는 "GitHub가 서명한 토큰을 확인한다"까지만 정하고, 어느 org·레포를 허용할지는 아래 역할의 sub 조건이 정한다.
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
