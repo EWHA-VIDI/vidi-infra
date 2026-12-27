@@ -42,6 +42,7 @@ data "aws_iam_policy_document" "github_deploy_assume" {
   }
 }
 
+# 역할 이름은 .github/workflows/deploy-service.yml이 조립하므로 바꾸지 않는다.
 resource "aws_iam_role" "github_deploy" {
   for_each = local.github_repos
 
@@ -198,6 +199,6 @@ resource "aws_iam_role_policy" "ec2_parameters" {
 }
 
 output "github_deploy_role_arns" {
-  description = "각 레포 production Environment의 AWS_DEPLOY_ROLE_ARN secret에 넣을 값"
+  description = "서비스별 배포 역할. 각 레포 production Environment에는 계정 ID만 AWS_ACCOUNT_ID secret으로 넣는다"
   value       = { for k, role in aws_iam_role.github_deploy : k => role.arn }
 }
