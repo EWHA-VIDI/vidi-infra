@@ -111,6 +111,7 @@ resource "aws_iam_role_policy" "github_deploy" {
 # 서비스별 배포 문서. 커밋 SHA만 받아 deploy.sh를 실행한다.
 # compose.yml과 deploy.sh는 이 레포의 deploy/에서 읽어 문서에 넣으므로, 바꾸면 apply로 반영된다.
 # 다른 배포가 파일을 쓰는 중에 덮어쓰지 않게, 잠금을 잡은 뒤 파일을 쓰고 실행한다.
+# 시간 상한은 deploy.sh 머리말에 적었다(잠금 300초 + 헬스체크 최대 약 240초씩 두 번 + 이미지 받기).
 resource "aws_ssm_document" "deploy" {
   for_each = local.app_services
 
@@ -132,12 +133,12 @@ resource "aws_ssm_document" "deploy" {
       action = "aws:runShellScript"
       name   = "deploy"
       inputs = {
-        timeoutSeconds = "900"
+        timeoutSeconds = "1500"
         runCommand = [
           "set -euo pipefail",
           "install -d -m 700 /opt/vidi",
           "exec 9>/opt/vidi/deploy.lock",
-          "flock -w 600 9 || { echo 'DEPLOY_RESULT=failure'; echo '다른 배포가 10분 넘게 끝나지 않았다.' >&2; exit 1; }",
+          "flock -w 300 9 || { echo '다른 배포가 5분 넘게 끝나지 않았다.' >&2; echo 'DEPLOY_RESULT=failure-unchanged'; exit 1; }",
           "echo '${filebase64("${path.module}/../deploy/compose.yml")}' | base64 -d > /opt/vidi/compose.yml",
           "echo '${filebase64("${path.module}/../deploy/deploy.sh")}' | base64 -d > /opt/vidi/deploy.sh",
           "chmod 700 /opt/vidi/deploy.sh",

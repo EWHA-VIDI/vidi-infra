@@ -1,5 +1,5 @@
 # 운영 서버(EC2)에서 실행하는 compose 파일.
-# 배포할 때 SSM 문서 vidi-deploy가 /opt/vidi에 이 파일을 쓰고 deploy.sh를 실행한다.
+# 배포할 때 SSM 문서 vidi-deploy-<서비스>가 /opt/vidi에 이 파일을 쓰고 deploy.sh를 실행한다.
 # 서비스 이름 backend와 포트 8080은 vidi-frontend의 nginx.conf가 쓰므로 바꾸지 않는다.
 name: vidi
 
