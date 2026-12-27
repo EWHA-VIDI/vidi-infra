@@ -96,33 +96,15 @@ resource "aws_vpc_endpoint" "s3" {
   }
 }
 
-# SSH는 열지 않는다. 접속은 SSM으로 한다.
+# 인바운드 규칙을 두지 않는다. 접속은 SSM으로 하고,
+# 웹 요청은 Cloudflare Tunnel(cloudflared가 밖으로 연 연결)로 받는다.
 resource "aws_security_group" "ec2" {
   name        = "vidi-ec2"
   description = "VIDI app server"
   vpc_id      = aws_vpc.main.id
 }
 
-# HTTPS 방식(서버 인증서, Cloudflare Tunnel)은 VIDI-141에서 정한다.
-# Tunnel을 쓰면 두 인바운드 규칙을 지운다.
-resource "aws_vpc_security_group_ingress_rule" "ec2_http" {
-  security_group_id = aws_security_group.ec2.id
-  description       = "HTTP"
-  ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
-resource "aws_vpc_security_group_ingress_rule" "ec2_https" {
-  security_group_id = aws_security_group.ec2.id
-  description       = "HTTPS"
-  ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
+# SSM, ECR, Cloudflare Tunnel(7844) 모두 밖으로 나가는 연결이다.
 resource "aws_vpc_security_group_egress_rule" "ec2_all" {
   security_group_id = aws_security_group.ec2.id
   description       = "All outbound"
