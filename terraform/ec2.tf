@@ -1,8 +1,9 @@
 # frontend, backend 컨테이너를 함께 띄우는 서버.
-# 이미지를 GitHub Actions 기본 러너(x86_64)에서 빌드하므로 x86 인스턴스를 쓴다.
-# backend(JVM)와 nginx를 같이 올리기에 1GB는 빠듯해 t3.small(2GB)로 잡는다.
+# 같은 사양에서 x86보다 싼 ARM(Graviton) t4g.small(2GB)을 쓴다.
+# backend(JVM)와 nginx를 같이 올리기에 1GB는 빠듯하다.
+# 이미지는 arm64로 빌드해야 한다(GitHub ARM 러너 ubuntu-24.04-arm).
 data "aws_ssm_parameter" "al2023_ami" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
 }
 
 data "aws_iam_policy_document" "ec2_assume" {
@@ -34,7 +35,7 @@ resource "aws_iam_instance_profile" "ec2" {
 
 resource "aws_instance" "app" {
   ami                         = data.aws_ssm_parameter.al2023_ami.value
-  instance_type               = "t3.small"
+  instance_type               = "t4g.small"
   subnet_id                   = aws_subnet.public.id
   vpc_security_group_ids      = [aws_security_group.ec2.id]
   iam_instance_profile        = aws_iam_instance_profile.ec2.name
