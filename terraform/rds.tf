@@ -23,13 +23,13 @@ resource "aws_db_instance" "main" {
   publicly_accessible    = false
   multi_az               = false
 
-  # 백업 보관 기간은 운영 설정(VIDI-100)에서 정한다.
+  # 자동 백업은 DB 크기만큼은 무료라 하루치만 둔다(VIDI-100 완료 조건).
   backup_retention_period    = 1
   auto_minor_version_upgrade = true
 
-  deletion_protection       = true
-  skip_final_snapshot       = false
-  final_snapshot_identifier = "vidi-final"
+  deletion_protection = true
+  # 졸업 프로젝트용이라 지울 때 유료로 남는 최종 스냅샷을 만들지 않는다.
+  skip_final_snapshot = true
 }
 
 output "db_endpoint" {
