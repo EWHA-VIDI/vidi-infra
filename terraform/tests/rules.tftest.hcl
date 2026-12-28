@@ -81,6 +81,11 @@ run "database_is_private_and_cheap" {
   }
 
   assert {
+    condition     = aws_db_instance.main.ca_cert_identifier == "rds-ca-rsa2048-g1"
+    error_message = "RDS 인증서 발급 기관은 vidi-backend 이미지에 넣은 CA와 같아야 한다."
+  }
+
+  assert {
     condition     = aws_db_instance.main.manage_master_user_password
     error_message = "마스터 비밀번호를 코드와 state에 두지 않는다."
   }
@@ -216,7 +221,7 @@ run "iam_uses_boundary" {
       [for r in concat([aws_iam_role.ec2], values(aws_iam_role.github_deploy)) : r.permissions_boundary == data.aws_iam_policy.boundary.arn],
       [aws_iam_user.colab_collector.permissions_boundary == data.aws_iam_policy.boundary.arn],
     ))
-    error_message = "IAM 역할과 사용자는 vidi-boundary를 단다. 없으면 Terraform Cloud 역할이 만들 수 없다."
+    error_message = "IAM 역할과 사용자는 vidi-boundary를 단다. 없으면 HCP Terraform 역할이 만들 수 없다."
   }
 }
 
