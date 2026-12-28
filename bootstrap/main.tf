@@ -9,7 +9,7 @@ locals {
   tfc_sub    = "organization:${var.tfc_organization}:project:${var.tfc_project}:workspace:${var.tfc_workspace}"
 }
 
-# Terraform Cloud가 실행마다 발급하는 토큰을 믿는다. 액세스 키를 두지 않는다.
+# HCP Terraform가 실행마다 발급하는 토큰을 믿는다. 액세스 키를 두지 않는다.
 resource "aws_iam_openid_connect_provider" "tfc" {
   url            = "https://app.terraform.io"
   client_id_list = ["aws.workload.identity"]
@@ -44,7 +44,7 @@ data "aws_iam_policy_document" "tfc_assume" {
 resource "aws_iam_role" "tfc" {
   for_each = toset(["plan", "apply"])
 
-  name                 = "vidi-terraform-cloud-${each.key}"
+  name                 = "vidi-terraform-${each.key}"
   assume_role_policy   = data.aws_iam_policy_document.tfc_assume[each.key].json
   max_session_duration = 3600
 }
