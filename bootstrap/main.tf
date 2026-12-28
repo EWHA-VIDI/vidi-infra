@@ -163,10 +163,29 @@ data "aws_iam_policy_document" "tfc_read" {
     resources = ["*"]
   }
 
+  # 버킷 설정만 읽는다. vidi-* 패턴은 객체 경로에도 맞으므로 객체를 읽는 동작은 넣지 않는다(가입 서류).
+  # ListBucket은 Terraform이 버킷 존재를 확인(HeadBucket)할 때 필요하다.
   statement {
-    sid       = "ReadVidiResources"
-    actions   = ["s3:Get*", "s3:List*", "sqs:Get*", "sqs:List*", "ecr:Describe*", "ecr:Get*", "ecr:List*"]
-    resources = ["arn:aws:s3:::vidi-*", "arn:aws:sqs:${local.arn_prefix}:vidi-*", "arn:aws:ecr:${local.arn_prefix}:repository/vidi-*"]
+    sid = "ReadVidiBucketSettings"
+    actions = [
+      "s3:GetBucket*",
+      "s3:ListBucket",
+      "s3:GetEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetIntelligentTieringConfiguration",
+      "s3:GetAnalyticsConfiguration",
+      "s3:GetInventoryConfiguration",
+      "s3:GetMetricsConfiguration",
+    ]
+    resources = ["arn:aws:s3:::vidi-*"]
+  }
+
+  statement {
+    sid       = "ReadVidiQueuesAndImages"
+    actions   = ["sqs:Get*", "sqs:List*", "ecr:Describe*", "ecr:Get*", "ecr:List*"]
+    resources = ["arn:aws:sqs:${local.arn_prefix}:vidi-*", "arn:aws:ecr:${local.arn_prefix}:repository/vidi-*"]
   }
 
   statement {
@@ -278,6 +297,14 @@ data "aws_iam_policy_document" "tfc_write" {
     resources = ["arn:aws:s3:::vidi-*"]
   }
 
+  # Terraform은 버킷만 관리한다. 수집 데이터와 가입 서류 객체는 읽거나 바꾸지 못하게 한다.
+  statement {
+    sid       = "NoObjectAccess"
+    effect    = "Deny"
+    actions   = ["s3:GetObject*", "s3:PutObject*", "s3:DeleteObject*", "s3:RestoreObject"]
+    resources = ["arn:aws:s3:::vidi-*/*"]
+  }
+
   statement {
     sid       = "ManageVidiSqs"
     actions   = ["sqs:*"]
@@ -325,6 +352,7 @@ data "aws_iam_policy_document" "tfc_write" {
   }
 
   # manage_master_user_password로 RDS가 대신 만드는 비밀값만 허용한다.
+  # aws:CalledViaFirst가 이 경로에 항상 붙는지 문서로 확정되지 않았다. 첫 apply에서 RDS 생성이 이 권한으로 실패하면 조건을 다시 본다.
   statement {
     sid       = "RdsManagedSecret"
     actions   = ["secretsmanager:CreateSecret", "secretsmanager:TagResource", "secretsmanager:RotateSecret"]
@@ -357,14 +385,14 @@ data "aws_iam_policy_document" "tfc_write" {
       "ec2:CreateSubnet", "ec2:DeleteSubnet", "ec2:ModifySubnetAttribute",
       "ec2:CreateInternetGateway", "ec2:DeleteInternetGateway", "ec2:AttachInternetGateway", "ec2:DetachInternetGateway",
       "ec2:CreateRouteTable", "ec2:DeleteRouteTable", "ec2:CreateRoute", "ec2:DeleteRoute", "ec2:ReplaceRoute",
-      "ec2:AssociateRouteTable", "ec2:DisassociateRouteTable",
+      "ec2:AssociateRouteTable", "ec2:DisassociateRouteTable", "ec2:ReplaceRouteTableAssociation",
       "ec2:CreateVpcEndpoint", "ec2:ModifyVpcEndpoint", "ec2:DeleteVpcEndpoints",
       "ec2:CreateSecurityGroup", "ec2:DeleteSecurityGroup",
       "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
       "ec2:ModifySecurityGroupRules", "ec2:UpdateSecurityGroupRuleDescriptionsIngress", "ec2:UpdateSecurityGroupRuleDescriptionsEgress",
       "ec2:RunInstances", "ec2:TerminateInstances", "ec2:StartInstances", "ec2:StopInstances",
-      "ec2:ModifyInstanceAttribute", "ec2:ModifyInstanceMetadataOptions",
+      "ec2:ModifyInstanceAttribute", "ec2:ModifyInstanceMetadataOptions", "ec2:ModifyNetworkInterfaceAttribute", "ec2:ModifyVolume",
       "ec2:AssociateIamInstanceProfile", "ec2:ReplaceIamInstanceProfileAssociation", "ec2:DisassociateIamInstanceProfile",
       "ec2:CreateTags", "ec2:DeleteTags",
     ]
