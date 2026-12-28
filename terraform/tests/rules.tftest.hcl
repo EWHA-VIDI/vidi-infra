@@ -208,7 +208,6 @@ run "deploy_is_limited" {
   }
 }
 
-# 배포 문서에 들어가 서버에 쓰이는 compose 파일을 검사한다.
 run "iam_uses_boundary" {
   command = plan
 
@@ -221,6 +220,7 @@ run "iam_uses_boundary" {
   }
 }
 
+# 배포 문서에 들어가 서버에 쓰이는 compose 파일을 검사한다.
 run "compose_keeps_cross_repo_contract" {
   command = plan
 
