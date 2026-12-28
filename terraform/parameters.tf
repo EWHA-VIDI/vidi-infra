@@ -7,6 +7,8 @@ locals {
   backend_infra_values = {
     S3_DATA_BUCKET        = aws_s3_bucket.data.bucket
     S3_SIGNUP_DOCS_BUCKET = aws_s3_bucket.signup_docs.bucket
+    # JDBC URL의 드라이버 옵션은 backend가 정한다. 여기서는 호스트만 넘긴다.
+    DB_HOST = aws_db_instance.main.address
   }
 }
 
