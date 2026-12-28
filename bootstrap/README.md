@@ -1,6 +1,6 @@
 # bootstrap
 
-HCP Terraform가 `terraform/`을 실행하는 데 필요한 것을 만든다. 메인 워크스페이스가 이 역할로 돌아가므로, 여기는 사람이 로컬에서 한 번 apply한다.
+HCP Terraform이 `terraform/`을 실행하는 데 필요한 것을 만든다. 메인 워크스페이스가 이 역할로 돌아가므로, 여기는 사람이 로컬에서 한 번 apply한다.
 
 - AWS: HCP Terraform OIDC 공급자, 읽기 역할 `vidi-terraform-plan`(PR plan), 쓰기 역할 `vidi-terraform-apply`, 권한 경계 `vidi-boundary`
 - HCP Terraform: 워크스페이스(작업 폴더 `terraform`, Auto Apply 끔), AWS 동적 자격 증명 변수

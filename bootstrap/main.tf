@@ -9,7 +9,7 @@ locals {
   tfc_sub    = "organization:${var.tfc_organization}:project:${var.tfc_project}:workspace:${var.tfc_workspace}"
 }
 
-# HCP Terraform가 실행마다 발급하는 토큰을 믿는다. 액세스 키를 두지 않는다.
+# HCP Terraform이 실행마다 발급하는 토큰을 믿는다. 액세스 키를 두지 않는다.
 resource "aws_iam_openid_connect_provider" "tfc" {
   url            = "https://app.terraform.io"
   client_id_list = ["aws.workload.identity"]
