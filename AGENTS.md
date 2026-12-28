@@ -16,7 +16,7 @@ VIDI가 함께 쓰는 AWS 리소스와 배포 설정을 관리한다. 앱 코드
 - **compose 서비스 이름 `backend`와 포트 8080을 바꾸지 않는다.** vidi-frontend의 `nginx.conf`가 이 주소로 API를 넘긴다.
 - **backend 컨테이너에 메모리 제한을 건다.** 이미지가 `MaxRAMPercentage=75`로 실행되어, 제한이 없으면 힙이 EC2 전체 메모리의 75%까지 커진다.
 - **EC2의 CPU 아키텍처를 바꾸면 frontend, backend 이미지의 빌드 플랫폼도 같이 바꾼다.** 다르면 컨테이너가 뜨지 않는다.
-- **backend 운영 필수 환경변수 목록은 vidi-backend `.env.example`이다.** 배포 workflow가 그 커밋의 `.env.example` 키(`# 로컬 전용` 아래 제외)를 읽어, Parameter Store에 하나라도 없으면 배포 전에 멈춘다. 이 레포에 따로 목록을 두지 않는다.
+- **backend 운영 필수 환경변수 목록은 vidi-backend `.env.example`이다.** 배포 workflow가 그 커밋의 `scripts/prod-env-keys.sh`를 실행해 키를 받고, Parameter Store에 하나라도 없으면 배포 전에 멈춘다. 이 레포에는 목록도, 읽는 규칙도 두지 않는다.
 - **S3 알림을 `manifest.json` 접미사로만 거르지 않는다.** 수집기가 `runs/` 아래 체크포인트에도 같은 이름의 파일을 올려서, 적재 대상이 아닌 메시지가 SQS로 들어간다.
 - **Colab 권한은 업로드만으로 부족하다.** 수집기가 List, Get, Put과 잠금 파일(`runs/control/schema_v1/collector.lock`)의 Delete를 쓴다.
 

@@ -81,13 +81,22 @@ jobs:
             exit 0
           fi
           git checkout --quiet "$sha"
-          # backend 운영 필수 키는 .env.example의 # 로컬 전용 위 키다.
+          # backend 운영 필수 키는 배포하는 커밋의 vidi-backend 스크립트가 알려 준다.
           required=""
-          if [ "$SERVICE" = backend ] && [ -f .env.example ]; then
-            required=$(awk '/^# 로컬 전용/ { exit } /^[A-Z][A-Z0-9_]*=/ { sub(/=.*/, ""); printf "%s ", $0 }' .env.example)
+          if [ "$SERVICE" = backend ]; then
+            if [ ! -f scripts/prod-env-keys.sh ]; then
+              echo "::error::이 커밋에 scripts/prod-env-keys.sh가 없어 필수 환경변수를 확인할 수 없습니다."
+              exit 1
+            fi
+            required=$(bash scripts/prod-env-keys.sh | tr '\n' ' ')
+            required="${required% }"
+            if [ -z "$required" ] || ! [[ "$required" =~ ^[A-Z0-9_\ ]+$ ]]; then
+              echo "::error::scripts/prod-env-keys.sh 출력이 비었거나 형식이 다릅니다: $required"
+              exit 1
+            fi
           fi
           {
-            echo "required=${required% }"
+            echo "required=$required"
             echo "sha=$sha"
             echo "skip=false"
           } >> "$GITHUB_OUTPUT"
