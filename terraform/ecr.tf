@@ -21,11 +21,11 @@ resource "aws_ecr_lifecycle_policy" "app" {
   policy = jsonencode({
     rules = [{
       rulePriority = 1
-      description  = "최근 이미지 10개만 남긴다"
+      description  = "최근 이미지 5개만 남긴다"
       selection = {
         tagStatus   = "any"
         countType   = "imageCountMoreThan"
-        countNumber = 10
+        countNumber = 5
       }
       action = { type = "expire" }
     }]
