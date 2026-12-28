@@ -22,7 +22,8 @@ data "aws_iam_policy_document" "colab_collector" {
 
 # 액세스 키는 state에 남지 않도록 Terraform이 아니라 AWS 콘솔에서 발급한다.
 resource "aws_iam_user" "colab_collector" {
-  name = "vidi-colab-collector"
+  name                 = "vidi-colab-collector"
+  permissions_boundary = data.aws_iam_policy.boundary.arn
 }
 
 resource "aws_iam_user_policy" "colab_collector" {
