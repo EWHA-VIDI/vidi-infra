@@ -137,7 +137,7 @@ resource "aws_iam_policy" "boundary" {
   policy = data.aws_iam_policy_document.boundary.json
 }
 
-# plan(refresh)에 필요한 읽기 권한. 비밀값(Parameter Store 값, Secrets Manager 값)은 읽지 않는다.
+# plan(refresh)에 필요한 읽기 권한. 비밀값(Secrets Manager 값, /vidi/prod/infra 밖의 Parameter Store 값)은 읽지 않는다.
 data "aws_iam_policy_document" "tfc_read" {
   statement {
     sid = "Describe"
@@ -198,6 +198,13 @@ data "aws_iam_policy_document" "tfc_read" {
     sid       = "ReadPublicAmiParameter"
     actions   = ["ssm:GetParameter", "ssm:GetParameters"]
     resources = ["arn:aws:ssm:${local.region}::parameter/aws/service/*"]
+  }
+
+  # 메인 코드가 backend에 넘기는 인프라 값. 이 경로에는 비밀이 아닌 String만 둔다.
+  statement {
+    sid       = "ReadInfraParameters"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:ListTagsForResource"]
+    resources = ["arn:aws:ssm:${local.arn_prefix}:parameter/vidi/prod/infra/*"]
   }
 }
 
