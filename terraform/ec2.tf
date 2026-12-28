@@ -15,8 +15,9 @@ data "aws_iam_policy_document" "ec2_assume" {
 }
 
 resource "aws_iam_role" "ec2" {
-  name               = "vidi-ec2"
-  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
+  name                 = "vidi-ec2"
+  assume_role_policy   = data.aws_iam_policy_document.ec2_assume.json
+  permissions_boundary = data.aws_iam_policy.boundary.arn
 }
 
 resource "aws_iam_role_policy_attachment" "ec2_ssm" {
