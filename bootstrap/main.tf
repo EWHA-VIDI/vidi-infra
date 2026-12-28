@@ -345,17 +345,15 @@ data "aws_iam_policy_document" "tfc_write" {
     resources = [
       "arn:aws:rds:${local.arn_prefix}:db:vidi*",
       "arn:aws:rds:${local.arn_prefix}:subgrp:vidi*",
+      "arn:aws:rds:${local.arn_prefix}:pg:vidi*",
     ]
   }
 
-  # DB를 만들 때 기본 옵션 그룹과 파라미터 그룹에도 권한을 확인한다.
+  # DB를 만들 때 기본 옵션 그룹에도 권한을 확인한다. 파라미터 그룹은 vidi 것을 쓴다.
   statement {
-    sid     = "UseDefaultRdsGroups"
-    actions = ["rds:CreateDBInstance", "rds:ModifyDBInstance"]
-    resources = [
-      "arn:aws:rds:${local.arn_prefix}:og:default:*",
-      "arn:aws:rds:${local.arn_prefix}:pg:default.*",
-    ]
+    sid       = "UseDefaultRdsGroups"
+    actions   = ["rds:CreateDBInstance", "rds:ModifyDBInstance"]
+    resources = ["arn:aws:rds:${local.arn_prefix}:og:default:*"]
   }
 
   # manage_master_user_password로 RDS가 대신 만드는 비밀값만 허용한다.

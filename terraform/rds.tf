@@ -3,6 +3,18 @@ resource "aws_db_subnet_group" "main" {
   subnet_ids = aws_subnet.private[*].id
 }
 
+# 기본 파라미터 그룹은 수정할 수 없어서 따로 만든다.
+resource "aws_db_parameter_group" "main" {
+  name   = "vidi-mysql84"
+  family = "mysql8.4"
+
+  # 클라이언트가 sslMode를 빠뜨려도 평문 연결을 받지 않는다.
+  parameter {
+    name  = "require_secure_transport"
+    value = "1"
+  }
+}
+
 # 마스터 비밀번호는 RDS가 Secrets Manager에 만들어 state에 남지 않는다.
 resource "aws_db_instance" "main" {
   identifier     = "vidi"
@@ -22,6 +34,7 @@ resource "aws_db_instance" "main" {
   manage_master_user_password = true
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
+  parameter_group_name   = aws_db_parameter_group.main.name
   vpc_security_group_ids = [aws_security_group.rds.id]
   publicly_accessible    = false
   multi_az               = false
