@@ -6,6 +6,7 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   region     = data.aws_region.current.region
   arn_prefix = "${local.region}:${local.account_id}"
+  tfc_sub    = "organization:${var.tfc_organization}:project:${var.tfc_project}:workspace:${var.tfc_workspace}"
 }
 
 # Terraform Cloud가 실행마다 발급하는 토큰을 믿는다. 액세스 키를 두지 않는다.
@@ -14,7 +15,10 @@ resource "aws_iam_openid_connect_provider" "tfc" {
   client_id_list = ["aws.workload.identity"]
 }
 
+# PR의 plan은 누구나 코드를 바꿔 실행할 수 있어서 읽기 역할로, apply는 쓰기 역할로 나눈다.
 data "aws_iam_policy_document" "tfc_assume" {
+  for_each = toset(["plan", "apply"])
+
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
 
@@ -29,23 +33,24 @@ data "aws_iam_policy_document" "tfc_assume" {
       values   = ["aws.workload.identity"]
     }
 
-    # 이 조직, 프로젝트, 워크스페이스의 plan과 apply만 받는다.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "app.terraform.io:sub"
-      values   = ["organization:${var.tfc_organization}:project:${var.tfc_project}:workspace:${var.tfc_workspace}:run_phase:*"]
+      values   = ["${local.tfc_sub}:run_phase:${each.key}"]
     }
   }
 }
 
 resource "aws_iam_role" "tfc" {
-  name                 = "vidi-terraform-cloud"
-  assume_role_policy   = data.aws_iam_policy_document.tfc_assume.json
+  for_each = toset(["plan", "apply"])
+
+  name                 = "vidi-terraform-cloud-${each.key}"
+  assume_role_policy   = data.aws_iam_policy_document.tfc_assume[each.key].json
   max_session_duration = 3600
 }
 
 # vidi 역할과 사용자가 가질 수 있는 최대 권한. 메인 코드의 IAM 역할과 사용자는 이 경계를 달아야 만들 수 있다.
-# Terraform Cloud 역할이 새 역할에 관리자 권한을 붙여 권한을 넓히는 것을 막는다.
+# apply 역할이 새 역할에 관리자 권한을 붙여 권한을 넓히는 것을 막는다.
 data "aws_iam_policy_document" "boundary" {
   statement {
     sid       = "VidiStorageAndQueue"
@@ -94,11 +99,24 @@ data "aws_iam_policy_document" "boundary" {
     resources = ["arn:aws:ssm:${local.arn_prefix}:parameter/vidi", "arn:aws:ssm:${local.arn_prefix}:parameter/vidi/*"]
   }
 
-  # 배포 문서만 실행할 수 있다. AWS-RunShellScript 같은 다른 문서로는 어떤 인스턴스에도 명령을 보낼 수 없다.
+  # 명령은 vidi 문서로, Project=vidi 태그가 붙은 서버에만 보낼 수 있다.
+  # 문서를 바꿀 수 있는 apply 역할이 같은 계정의 다른 프로젝트 서버로 대상을 넓히지 못하게 한다.
   statement {
-    sid       = "RunVidiDeployDocument"
+    sid       = "RunVidiDocument"
     actions   = ["ssm:SendCommand"]
-    resources = ["arn:aws:ssm:${local.arn_prefix}:document/vidi-*", "arn:aws:ec2:${local.arn_prefix}:instance/*"]
+    resources = ["arn:aws:ssm:${local.arn_prefix}:document/vidi-*"]
+  }
+
+  statement {
+    sid       = "OnVidiServers"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:aws:ec2:${local.arn_prefix}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Project"
+      values   = ["vidi"]
+    }
   }
 
   statement {
@@ -119,11 +137,10 @@ resource "aws_iam_policy" "boundary" {
   policy = data.aws_iam_policy_document.boundary.json
 }
 
-# 같은 계정의 다른 프로젝트 리소스를 건드리지 않도록, 이름을 정할 수 있는 리소스는 vidi 이름으로만 허용한다.
-# EC2처럼 이름으로 묶을 수 없는 리소스는 넓게 허용하되, Project 태그가 vidi가 아닌 리소스의 변경은 막는다.
-data "aws_iam_policy_document" "tfc" {
+# plan(refresh)에 필요한 읽기 권한. 비밀값(Parameter Store 값, Secrets Manager 값)은 읽지 않는다.
+data "aws_iam_policy_document" "tfc_read" {
   statement {
-    sid = "ReadForPlan"
+    sid = "Describe"
     actions = [
       "ec2:Describe*",
       "ec2:GetSecurityGroupsForVpc",
@@ -136,7 +153,9 @@ data "aws_iam_policy_document" "tfc" {
       "ecr:DescribeRepositories",
       "ssm:DescribeParameters",
       "ssm:ListDocuments",
-      "logs:DescribeLogGroups",
+      "logs:Describe*",
+      "logs:ListTagsForResource",
+      "logs:ListTagsLogGroup",
       "secretsmanager:DescribeSecret",
       "kms:DescribeKey",
       "sts:GetCallerIdentity",
@@ -145,12 +164,34 @@ data "aws_iam_policy_document" "tfc" {
   }
 
   statement {
+    sid       = "ReadVidiResources"
+    actions   = ["s3:Get*", "s3:List*", "sqs:Get*", "sqs:List*", "ecr:Describe*", "ecr:Get*", "ecr:List*"]
+    resources = ["arn:aws:s3:::vidi-*", "arn:aws:sqs:${local.arn_prefix}:vidi-*", "arn:aws:ecr:${local.arn_prefix}:repository/vidi-*"]
+  }
+
+  statement {
+    sid       = "ReadVidiDocuments"
+    actions   = ["ssm:DescribeDocument*", "ssm:GetDocument", "ssm:ListTagsForResource"]
+    resources = ["arn:aws:ssm:${local.arn_prefix}:document/vidi-*"]
+  }
+
+  statement {
     sid       = "ReadPublicAmiParameter"
     actions   = ["ssm:GetParameter", "ssm:GetParameters"]
     resources = ["arn:aws:ssm:${local.region}::parameter/aws/service/*"]
   }
+}
 
-  # 권한을 붙이거나 만드는 동작은 vidi-boundary가 달린 역할과 사용자에만 허용한다.
+resource "aws_iam_role_policy" "tfc_plan" {
+  name   = "terraform-plan"
+  role   = aws_iam_role.tfc["plan"].id
+  policy = data.aws_iam_policy_document.tfc_read.json
+}
+
+# apply 권한. 이름을 정할 수 있는 리소스는 vidi 이름으로만 허용한다.
+# EC2는 필요한 동작만 서울 리전에서 허용하고, Project 태그가 vidi가 아닌 리소스의 변경은 막는다.
+data "aws_iam_policy_document" "tfc_write" {
+  # 권한을 주거나 신뢰 대상을 바꾸는 동작은 vidi-boundary가 달린 역할과 사용자에만 허용한다.
   statement {
     sid = "GrantOnlyWithinBoundary"
     actions = [
@@ -160,6 +201,7 @@ data "aws_iam_policy_document" "tfc" {
       "iam:AttachRolePolicy",
       "iam:DetachRolePolicy",
       "iam:PutRolePermissionsBoundary",
+      "iam:UpdateAssumeRolePolicy",
       "iam:CreateUser",
       "iam:PutUserPolicy",
       "iam:DeleteUserPolicy",
@@ -185,7 +227,6 @@ data "aws_iam_policy_document" "tfc" {
       "iam:DeleteRole",
       "iam:UpdateRole",
       "iam:UpdateRoleDescription",
-      "iam:UpdateAssumeRolePolicy",
       "iam:TagRole",
       "iam:UntagRole",
       "iam:DeleteUser",
@@ -206,20 +247,29 @@ data "aws_iam_policy_document" "tfc" {
   }
 
   statement {
-    sid    = "KeepBoundary"
-    effect = "Deny"
-    actions = [
-      "iam:DeleteRolePermissionsBoundary",
-      "iam:DeleteUserPermissionsBoundary",
-    ]
+    sid       = "KeepBoundary"
+    effect    = "Deny"
+    actions   = ["iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"]
     resources = ["*"]
   }
 
   statement {
-    sid       = "DenyChangingThisRole"
+    sid       = "DenyChangingTerraformRoles"
     effect    = "Deny"
     actions   = ["iam:*"]
-    resources = [aws_iam_role.tfc.arn]
+    resources = [for r in aws_iam_role.tfc : r.arn]
+  }
+
+  statement {
+    sid       = "PassEc2Role"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:aws:iam::${local.account_id}:role/vidi-ec2"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ec2.amazonaws.com"]
+    }
   }
 
   statement {
@@ -274,21 +324,61 @@ data "aws_iam_policy_document" "tfc" {
     ]
   }
 
-  # manage_master_user_password로 RDS가 만드는 비밀값
+  # manage_master_user_password로 RDS가 대신 만드는 비밀값만 허용한다.
   statement {
     sid       = "RdsManagedSecret"
     actions   = ["secretsmanager:CreateSecret", "secretsmanager:TagResource", "secretsmanager:RotateSecret"]
     resources = ["arn:aws:secretsmanager:${local.arn_prefix}:secret:rds!*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:CalledViaFirst"
+      values   = ["rds.amazonaws.com"]
+    }
   }
 
   statement {
-    sid       = "ManageNetworkAndServer"
-    actions   = ["ec2:*"]
+    sid       = "RdsServiceLinkedRole"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:aws:iam::${local.account_id}:role/aws-service-role/rds.amazonaws.com/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["rds.amazonaws.com"]
+    }
+  }
+
+  # terraform/의 네트워크와 서버에 필요한 동작만 연다. 계정 설정이나 예약 구매 같은 동작은 넣지 않는다.
+  statement {
+    sid = "ManageNetworkAndServer"
+    actions = [
+      "ec2:CreateVpc", "ec2:DeleteVpc", "ec2:ModifyVpcAttribute",
+      "ec2:CreateSubnet", "ec2:DeleteSubnet", "ec2:ModifySubnetAttribute",
+      "ec2:CreateInternetGateway", "ec2:DeleteInternetGateway", "ec2:AttachInternetGateway", "ec2:DetachInternetGateway",
+      "ec2:CreateRouteTable", "ec2:DeleteRouteTable", "ec2:CreateRoute", "ec2:DeleteRoute", "ec2:ReplaceRoute",
+      "ec2:AssociateRouteTable", "ec2:DisassociateRouteTable",
+      "ec2:CreateVpcEndpoint", "ec2:ModifyVpcEndpoint", "ec2:DeleteVpcEndpoints",
+      "ec2:CreateSecurityGroup", "ec2:DeleteSecurityGroup",
+      "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
+      "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
+      "ec2:ModifySecurityGroupRules", "ec2:UpdateSecurityGroupRuleDescriptionsIngress", "ec2:UpdateSecurityGroupRuleDescriptionsEgress",
+      "ec2:RunInstances", "ec2:TerminateInstances", "ec2:StartInstances", "ec2:StopInstances",
+      "ec2:ModifyInstanceAttribute", "ec2:ModifyInstanceMetadataOptions",
+      "ec2:AssociateIamInstanceProfile", "ec2:ReplaceIamInstanceProfileAssociation", "ec2:DisassociateIamInstanceProfile",
+      "ec2:CreateTags", "ec2:DeleteTags",
+    ]
     resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.region]
+    }
   }
 
+  # 일부 EC2·RDS 동작은 aws:ResourceTag를 지원하지 않아 이 Deny가 적용되지 않는다. 완전한 분리는 계정 분리뿐이다.
   statement {
-    # 일부 EC2·RDS 동작은 aws:ResourceTag를 지원하지 않아 이 Deny가 적용되지 않는다. 완전한 분리는 계정 분리뿐이다.
     sid       = "DenyOtherProjectResources"
     effect    = "Deny"
     actions   = ["ec2:*", "rds:*"]
@@ -306,36 +396,19 @@ data "aws_iam_policy_document" "tfc" {
       values   = ["vidi"]
     }
   }
-
-  statement {
-    sid       = "PassEc2Role"
-    actions   = ["iam:PassRole"]
-    resources = ["arn:aws:iam::${local.account_id}:role/vidi-ec2"]
-
-    condition {
-      test     = "StringEquals"
-      variable = "iam:PassedToService"
-      values   = ["ec2.amazonaws.com"]
-    }
-  }
-
-  statement {
-    sid       = "RdsServiceLinkedRole"
-    actions   = ["iam:CreateServiceLinkedRole"]
-    resources = ["arn:aws:iam::${local.account_id}:role/aws-service-role/rds.amazonaws.com/*"]
-
-    condition {
-      test     = "StringEquals"
-      variable = "iam:AWSServiceName"
-      values   = ["rds.amazonaws.com"]
-    }
-  }
 }
 
-resource "aws_iam_role_policy" "tfc" {
-  name   = "terraform"
-  role   = aws_iam_role.tfc.id
-  policy = data.aws_iam_policy_document.tfc.json
+# apply 역할은 plan에 필요한 읽기 권한도 함께 갖는다.
+resource "aws_iam_role_policy" "tfc_apply_read" {
+  name   = "terraform-read"
+  role   = aws_iam_role.tfc["apply"].id
+  policy = data.aws_iam_policy_document.tfc_read.json
+}
+
+resource "aws_iam_role_policy" "tfc_apply_write" {
+  name   = "terraform-write"
+  role   = aws_iam_role.tfc["apply"].id
+  policy = data.aws_iam_policy_document.tfc_write.json
 }
 
 data "tfe_project" "main" {
@@ -367,11 +440,18 @@ resource "tfe_variable" "aws_auth" {
   value        = "true"
 }
 
-resource "tfe_variable" "aws_role" {
+resource "tfe_variable" "aws_plan_role" {
   workspace_id = tfe_workspace.main.id
   category     = "env"
-  key          = "TFC_AWS_RUN_ROLE_ARN"
-  value        = aws_iam_role.tfc.arn
+  key          = "TFC_AWS_PLAN_ROLE_ARN"
+  value        = aws_iam_role.tfc["plan"].arn
+}
+
+resource "tfe_variable" "aws_apply_role" {
+  workspace_id = tfe_workspace.main.id
+  category     = "env"
+  key          = "TFC_AWS_APPLY_ROLE_ARN"
+  value        = aws_iam_role.tfc["apply"].arn
 }
 
 output "workspace_url" {
