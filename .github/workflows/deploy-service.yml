@@ -32,6 +32,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     environment: production
     timeout-minutes: 45
+    # 기본 셸에는 pipefail이 없어 파이프 앞 명령의 실패가 묻힌다.
+    defaults:
+      run:
+        shell: bash
     env:
       AWS_REGION: ap-northeast-2
       SERVICE: ${{ inputs.service }}
@@ -88,10 +92,10 @@ jobs:
               echo "::error::이 커밋에 scripts/prod-env-keys.sh가 없어 필수 환경변수를 확인할 수 없습니다."
               exit 1
             fi
-            required=$(bash scripts/prod-env-keys.sh | tr '\n' ' ')
-            required="${required% }"
-            if [ -z "$required" ] || ! [[ "$required" =~ ^[A-Z0-9_\ ]+$ ]]; then
-              echo "::error::scripts/prod-env-keys.sh 출력이 비었거나 형식이 다릅니다: $required"
+            keys=$(bash scripts/prod-env-keys.sh)
+            required=$(echo "$keys" | tr '\n' ' ' | xargs)
+            if ! [[ "$required" =~ ^[A-Z][A-Z0-9_]*(\ [A-Z][A-Z0-9_]*)*$ ]] || [ "${#required}" -gt 2000 ]; then
+              echo "::error::scripts/prod-env-keys.sh 출력이 비었거나 형식이 다릅니다."
               exit 1
             fi
           fi
