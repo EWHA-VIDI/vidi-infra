@@ -28,14 +28,27 @@ cd "$APP_DIR"
 rm -f "$APP_DIR"/*.env.new "$CANDIDATE_FILE" 2>/dev/null || true
 
 # compose가 따옴표 없는 값의 $를 변수로 해석해서 작은따옴표로 감싼다.
+# 경로를 여러 개 받으면 합친다. 같은 키가 두 경로에 있으면 어느 값이 맞는지 알 수 없어 멈춘다.
 render_env() {
-  local name="$1" required="$2"
-  aws ssm get-parameters-by-path --region "$REGION" --path "$PARAM_PATH/$name" \
-    --with-decryption --output json |
+  local name="$1" required="$2" path
+  shift 2
+  for path in "$@"; do
+    aws ssm get-parameters-by-path --region "$REGION" --path "$path" \
+      --with-decryption --output json || exit 1
+  done |
     python3 -c '
 import json, sys
 required = sys.argv[1].split()
-params = {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in json.load(sys.stdin)["Parameters"]}
+text, decoder, pos = sys.stdin.read(), json.JSONDecoder(), 0
+params, source = {}, {}
+while text[pos:].strip():
+    pos = len(text) - len(text[pos:].lstrip())
+    page, pos = decoder.raw_decode(text, pos)
+    for p in page["Parameters"]:
+        path, key = p["Name"].rsplit("/", 1)
+        if key in params:
+            sys.exit("키 %s 가 %s, %s 에 모두 있다. 한 곳에서 지운다." % (key, source[key], path))
+        params[key], source[key] = p["Value"], path
 missing = [k for k in required if k not in params]
 if missing:
     sys.exit("Parameter Store %s 에 없는 키: %s" % (sys.argv[2], " ".join(missing)))
@@ -43,7 +56,7 @@ for key, value in sorted(params.items()):
     if "\n" in value or "\r" in value or "'\''" in value:
         sys.exit("%s 값에 줄바꿈이나 작은따옴표가 있어 env 파일에 쓸 수 없다." % key)
     print("%s='\''%s'\''" % (key, value))
-' "$required" "$PARAM_PATH/$name" >"$APP_DIR/$name.env.new"
+' "$required" "$*" >"$APP_DIR/$name.env.new"
   chmod 600 "$APP_DIR/$name.env.new"
 }
 
@@ -55,13 +68,14 @@ if [ "$SERVICE" = backend ]; then
     exit 1
   fi
   ENV_NAMES="backend cloudflared"
-  render_env backend "$BACKEND_KEYS"
+  # infra는 Terraform이 넣는 값(DB 호스트, 버킷, 큐), backend는 사람이 넣는 값(비밀값, 앱 설정)이다.
+  render_env backend "$BACKEND_KEYS" "$PARAM_PATH/backend" "$PARAM_PATH/infra"
 else
   ENV_NAMES="cloudflared"
   # compose가 다른 서비스의 env_file도 확인한다.
   [ -f "$APP_DIR/backend.env" ] || install -m 600 /dev/null "$APP_DIR/backend.env"
 fi
-render_env cloudflared "$CLOUDFLARED_KEYS"
+render_env cloudflared "$CLOUDFLARED_KEYS" "$PARAM_PATH/cloudflared"
 
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 REGISTRY="$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com"

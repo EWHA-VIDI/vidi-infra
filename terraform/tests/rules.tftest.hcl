@@ -249,3 +249,15 @@ run "compose_keeps_cross_repo_contract" {
     error_message = "backend 이미지가 MaxRAMPercentage=75라 메모리 제한을 건다."
   }
 }
+
+run "infra_parameters_are_plain_values" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for p in aws_ssm_parameter.backend_infra :
+      p.type == "String" && startswith(p.name, "/vidi/prod/infra/") && can(regex("^[A-Z][A-Z0-9_]*$", trimprefix(p.name, "/vidi/prod/infra/")))
+    ])
+    error_message = "infra 값은 PR plan 역할이 읽으므로 String만 두고, 키는 환경변수 이름 형식으로 /vidi/prod/infra/ 아래에 둔다."
+  }
+}

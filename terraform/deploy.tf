@@ -173,7 +173,7 @@ resource "aws_iam_role_policy" "ec2_deploy_logs" {
   policy = data.aws_iam_policy_document.ec2_deploy_logs.json
 }
 
-# 비밀값은 Terraform에 넣지 않고 Parameter Store에 직접 등록한다.
+# 비밀값은 Terraform에 넣지 않고 Parameter Store /vidi/prod/backend 등에 직접 등록한다. Terraform이 만든 값은 /vidi/prod/infra에 둔다(parameters.tf).
 data "aws_iam_policy_document" "ec2_parameters" {
   statement {
     sid     = "ReadVidiParameters"
