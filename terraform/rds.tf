@@ -14,6 +14,9 @@ resource "aws_db_instance" "main" {
   storage_type      = "gp3"
   storage_encrypted = true
 
+  # vidi-backend 이미지에 넣은 서울 리전 RDS CA와 맞춘다(sslMode=VERIFY_IDENTITY).
+  ca_cert_identifier = "rds-ca-rsa2048-g1"
+
   db_name                     = "vidi"
   username                    = "vidi"
   manage_master_user_password = true
