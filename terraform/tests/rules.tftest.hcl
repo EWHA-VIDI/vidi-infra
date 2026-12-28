@@ -14,6 +14,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_data "aws_iam_policy" {
+    defaults = {
+      arn = "arn:aws:iam::000000000000:policy/vidi-boundary"
+    }
+  }
+
   mock_resource "aws_db_instance" {
     defaults = {
       master_user_secret = [{
@@ -203,6 +209,18 @@ run "deploy_is_limited" {
 }
 
 # 배포 문서에 들어가 서버에 쓰이는 compose 파일을 검사한다.
+run "iam_uses_boundary" {
+  command = plan
+
+  assert {
+    condition = alltrue(concat(
+      [for r in concat([aws_iam_role.ec2], values(aws_iam_role.github_deploy)) : r.permissions_boundary == data.aws_iam_policy.boundary.arn],
+      [aws_iam_user.colab_collector.permissions_boundary == data.aws_iam_policy.boundary.arn],
+    ))
+    error_message = "IAM 역할과 사용자는 vidi-boundary를 단다. 없으면 Terraform Cloud 역할이 만들 수 없다."
+  }
+}
+
 run "compose_keeps_cross_repo_contract" {
   command = plan
 
