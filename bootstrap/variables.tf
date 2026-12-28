@@ -15,7 +15,8 @@ variable "tfc_workspace" {
   default     = "vidi-infra"
 }
 
-variable "github_app_installation_id" {
-  description = "HCP Terraform GitHub App 설치 ID(ghain-...). 조직 설정 > VCS Providers에서 확인한다"
+variable "github_owner" {
+  description = "HCP Terraform GitHub App을 설치한 GitHub 조직"
   type        = string
+  default     = "EWHA-VIDI"
 }

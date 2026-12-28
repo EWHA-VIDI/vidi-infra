@@ -439,6 +439,11 @@ resource "aws_iam_role_policy" "tfc_apply_write" {
   policy = data.aws_iam_policy_document.tfc_write.json
 }
 
+# GitHub 조직에 설치된 HCP Terraform GitHub App을 찾는다. 설치는 GitHub에서 사람이 한다.
+data "tfe_github_app_installation" "main" {
+  name = var.github_owner
+}
+
 data "tfe_project" "main" {
   name = var.tfc_project
 }
@@ -455,9 +460,9 @@ resource "tfe_workspace" "main" {
   trigger_patterns      = ["terraform/**/*", "deploy/**/*"]
 
   vcs_repo {
-    identifier                 = "EWHA-VIDI/vidi-infra"
+    identifier                 = "${var.github_owner}/vidi-infra"
     branch                     = "main"
-    github_app_installation_id = var.github_app_installation_id
+    github_app_installation_id = data.tfe_github_app_installation.main.id
   }
 }
 
