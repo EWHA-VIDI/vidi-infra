@@ -453,7 +453,7 @@ resource "tfe_workspace" "main" {
   project_id        = data.tfe_project.main.id
   working_directory = "terraform"
   terraform_version = "1.17.3"
-  auto_apply        = false
+  auto_apply        = true
 
   # deploy/의 파일도 SSM 문서에 들어가므로 바뀌면 plan을 돌린다.
   file_triggers_enabled = true

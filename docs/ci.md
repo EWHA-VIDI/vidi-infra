@@ -9,5 +9,5 @@ PR을 올리면 GitHub Actions가 Terraform 코드를 검사한다. AWS에는 �
 | 3 | `tflint --init` 후 `tflint --recursive --config "$PWD/.tflint.hcl"` (AWS 규칙 포함) | 없는 인스턴스 타입, 쓰지 않는 변수 |
 
 - fmt에서 실패하면 로컬에서 `terraform fmt -recursive`를 실행하고 다시 커밋한다.
-- plan은 Terraform Cloud가 PR마다 실행하므로 CI에 넣지 않는다.
+- plan은 HCP Terraform이 PR마다 실행하므로 CI에 넣지 않는다. PR plan은 적용되지 않고, 머지 후 main에서 다시 만든 plan이 성공하면 바로 apply된다.
 - 보안 검사(Trivy 등)는 리소스를 만든 뒤에 넣을지 정한다.
