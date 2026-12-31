@@ -1,7 +1,7 @@
 # 0002. Terraform state와 실행을 Terraform Cloud에 맡긴다
 
 - 날짜: 2026-12-23
-- 상태: 결정
+- 상태: 일부 변경 ([0006](0006-terraform-auto-apply.md)에서 Auto Apply를 켬)
 
 ## 배경
 
