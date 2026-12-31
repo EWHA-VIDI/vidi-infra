@@ -1,0 +1,194 @@
+name: Deploy Service
+
+# frontend, backend가 @main으로 부른다. 컨텍스트, OIDC, Environment는 부른 레포 기준이다.
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: frontend 또는 backend
+        required: true
+        type: string
+      sha:
+        description: 배포할 main의 커밋 SHA(40자). 비우면 실행 커밋
+        required: false
+        type: string
+        default: ""
+      java:
+        description: 이미지 빌드 전에 Gradle bootJar를 실행한다
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      AWS_ACCOUNT_ID:
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+  checks: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    timeout-minutes: 45
+    # 기본 셸에는 pipefail이 없어 파이프 앞 명령의 실패가 묻힌다.
+    defaults:
+      run:
+        shell: bash
+    env:
+      AWS_REGION: ap-northeast-2
+      SERVICE: ${{ inputs.service }}
+      ECR_REPOSITORY: vidi-${{ inputs.service }}
+      LOG_GROUP: /vidi/deploy
+    steps:
+      - name: Check service name
+        run: |
+          case "$SERVICE" in
+            frontend | backend) ;;
+            *) echo "::error::알 수 없는 서비스: $SERVICE"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Pick commit to deploy
+        id: target
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # checkout이 origin/main을 실행 커밋으로 맞춰 두어서 최신을 다시 받는다.
+          git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
+          sha="${INPUT_SHA:-$GITHUB_SHA}"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::40자 커밋 SHA가 아닙니다: $sha"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::main에 없는 커밋은 배포하지 않습니다: $sha"
+            exit 1
+          fi
+          # 수동 실행은 그 커밋의 CI(verify) 통과가 필요하다.
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select((.name == "verify" or (.name | endswith("/ verify"))) and .conclusion == "success")] | length')
+            if [ "$passed" = 0 ]; then
+              echo "::error::CI를 통과하지 않은 커밋은 수동 배포하지 않습니다: $sha"
+              exit 1
+            fi
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$sha" != "$(git rev-parse origin/main)" ]; then
+            echo "main에 더 새 커밋이 있어 배포를 건너뜁니다."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git checkout --quiet "$sha"
+          # backend 운영 필수 키는 배포하는 커밋의 vidi-backend 스크립트가 알려 준다.
+          required=""
+          if [ "$SERVICE" = backend ]; then
+            if [ ! -f scripts/prod-env-keys.sh ]; then
+              echo "::error::이 커밋에 scripts/prod-env-keys.sh가 없어 필수 환경변수를 확인할 수 없습니다."
+              exit 1
+            fi
+            keys=$(bash scripts/prod-env-keys.sh)
+            required=$(echo "$keys" | tr '\n' ' ' | xargs)
+            if ! [[ "$required" =~ ^[A-Z][A-Z0-9_]*(\ [A-Z][A-Z0-9_]*)*$ ]] || [ "${#required}" -gt 2000 ]; then
+              echo "::error::scripts/prod-env-keys.sh 출력이 비었거나 형식이 다릅니다."
+              exit 1
+            fi
+          fi
+          {
+            echo "required=$required"
+            echo "sha=$sha"
+            echo "skip=false"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: steps.target.outputs.skip == 'false'
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/vidi-deploy-${{ inputs.service }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 공개 레포라 로그의 계정 ID를 가린다.
+          mask-aws-account-id: true
+
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        if: steps.target.outputs.skip == 'false'
+        id: ecr
+
+      # 태그를 덮어쓸 수 없어 이미 올린 커밋은 빌드하지 않는다.
+      - name: Check existing image
+        if: steps.target.outputs.skip == 'false'
+        id: image
+        env:
+          IMAGE_TAG: ${{ steps.target.outputs.sha }}
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$IMAGE_TAG" > /dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        if: steps.image.outputs.build == 'true' && inputs.java
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.image.outputs.build == 'true' && inputs.java
+
+      - name: Build jar
+        if: steps.image.outputs.build == 'true' && inputs.java
+        run: ./gradlew --no-daemon bootJar
+
+      - name: Build and push image
+        if: steps.image.outputs.build == 'true'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.target.outputs.sha }}
+        run: |
+          docker build -t "$IMAGE" .
+          docker push --quiet "$IMAGE"
+
+      - name: Deploy with SSM
+        if: steps.target.outputs.skip == 'false'
+        env:
+          IMAGE_TAG: ${{ steps.target.outputs.sha }}
+          REQUIRED_KEYS: ${{ steps.target.outputs.required }}
+        run: |
+          params=$(jq -nc --arg tag "$IMAGE_TAG" --arg keys "$REQUIRED_KEYS" '{ImageTag: [$tag], RequiredKeys: [$keys]}')
+          command_id=$(aws ssm send-command \
+            --document-name "vidi-deploy-$SERVICE" \
+            --targets Key=tag:Name,Values=vidi-app \
+            --parameters "$params" \
+            --cloud-watch-output-config "CloudWatchOutputEnabled=true,CloudWatchLogGroupName=$LOG_GROUP" \
+            --comment "$SERVICE $IMAGE_TAG" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $command_id"
+
+          # 서버 쪽 상한보다 길게 기다린다.
+          result=""
+          for _ in $(seq 1 162); do
+            sleep 10
+            result=$(aws logs filter-log-events --log-group-name "$LOG_GROUP" \
+              --log-stream-name-prefix "$command_id/" --filter-pattern '"DEPLOY_RESULT"' \
+              --query 'events[-1].message' --output text 2> /dev/null || true)
+            case "$result" in
+              *DEPLOY_RESULT=*) break ;;
+            esac
+          done
+
+          # stderr에는 오류 원문이 섞일 수 있어 stdout만 출력한다.
+          aws logs filter-log-events --log-group-name "$LOG_GROUP" \
+            --log-stream-name-prefix "$command_id/" \
+            --query "events[?ends_with(logStreamName, '/stdout')].message" --output text || true
+          case "$result" in
+            *DEPLOY_RESULT=success*) echo "배포 성공" ;;
+            *DEPLOY_RESULT=failure-unchanged*) echo "::error::배포 전에 멈췄습니다. 떠 있던 버전은 그대로입니다."; exit 1 ;;
+            *DEPLOY_RESULT=failure-rolled-back*) echo "::error::새 버전이 실패해 이전 버전으로 되돌렸습니다."; exit 1 ;;
+            *DEPLOY_RESULT=failure-tunnel*) echo "::error::새 버전은 떴지만 cloudflared를 띄우지 못했습니다. 서버 확인이 필요합니다."; exit 1 ;;
+            *DEPLOY_RESULT=failure-down*) echo "::error::되돌리지 못했습니다. 서비스가 내려가 있을 수 있어 서버 확인이 필요합니다."; exit 1 ;;
+            *) echo "::error::서버 결과를 받지 못했습니다. 서버 확인이 필요합니다."; exit 1 ;;
+          esac

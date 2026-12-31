@@ -34,6 +34,10 @@ jobs:
       - name: Validate
         run: terraform -chdir=terraform validate
 
+      # AWS 없이 mock으로 팀 규칙을 검사한다.
+      - name: Test
+        run: terraform -chdir=terraform test
+
       # 토큰이 없으면 플러그인을 받을 때 GitHub API 요청 제한에 걸릴 수 있다.
       - name: TFLint init
         run: tflint --init

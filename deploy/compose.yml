@@ -1,0 +1,30 @@
+# 서비스 이름 backend와 포트 8080은 vidi-frontend의 nginx.conf가 쓰므로 바꾸지 않는다.
+name: vidi
+
+services:
+  frontend:
+    image: ${REGISTRY}/vidi-frontend:${FRONTEND_TAG:-none}
+    restart: unless-stopped
+    # 헬스체크용. 서버 안에서만 열린다.
+    ports:
+      - "127.0.0.1:8081:80"
+    mem_limit: 128m
+
+  backend:
+    image: ${REGISTRY}/vidi-backend:${BACKEND_TAG:-none}
+    restart: unless-stopped
+    env_file: backend.env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    ports:
+      - "127.0.0.1:8080:8080"
+    # 이미지가 MaxRAMPercentage=75라 제한이 없으면 힙이 서버 메모리 기준으로 잡힌다.
+    mem_limit: 1g
+
+  # 도메인과 전달 주소(http://frontend:80)는 Cloudflare 대시보드에서 설정한다.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file: cloudflared.env
+    mem_limit: 128m

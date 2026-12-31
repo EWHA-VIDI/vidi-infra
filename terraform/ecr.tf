@@ -1,0 +1,57 @@
+locals {
+  app_services = toset(["frontend", "backend"])
+}
+
+resource "aws_ecr_repository" "app" {
+  for_each = local.app_services
+
+  name = "vidi-${each.key}"
+  # 롤백할 때 같은 태그가 같은 이미지임을 보장한다.
+  image_tag_mutability = "IMMUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "app" {
+  for_each = aws_ecr_repository.app
+
+  repository = each.value.name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "최근 이미지 5개만 남긴다"
+      selection = {
+        tagStatus   = "any"
+        countType   = "imageCountMoreThan"
+        countNumber = 5
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
+
+data "aws_iam_policy_document" "ec2_ecr_pull" {
+  statement {
+    sid       = "EcrLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "PullAppImages"
+    actions = [
+      "ecr:BatchGetImage",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:BatchCheckLayerAvailability",
+    ]
+    resources = [for repo in aws_ecr_repository.app : repo.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "ec2_ecr_pull" {
+  name   = "ecr-pull"
+  role   = aws_iam_role.ec2.id
+  policy = data.aws_iam_policy_document.ec2_ecr_pull.json
+}
