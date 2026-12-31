@@ -1,5 +1,5 @@
 
-# 수집기도 runs/ 아래에 manifest.json을 올려서 다른 이름을 쓴다. 이름은 팀 합의 대기(VIDI-140).
+# 수집기도 runs/ 아래에 manifest.json을 올려서 다른 이름을 쓴다. 바꾸면 vidi-data와 vidi-backend도 같이 바꾼다.
 variable "final_manifest_name" {
   description = "S3 알림을 보낼 최종 manifest 파일 이름"
   type        = string
