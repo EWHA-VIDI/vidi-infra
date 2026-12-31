@@ -36,3 +36,36 @@ output "signup_docs_bucket_name" {
   description = "backend가 가입 서류를 저장할 버킷 이름"
   value       = aws_s3_bucket.signup_docs.bucket
 }
+
+# backend: 분석 결과는 읽기만, 가입 서류는 재신청 시 교체가 있어 삭제까지 준다.
+data "aws_iam_policy_document" "ec2_storage" {
+  statement {
+    sid       = "ListDataRuns"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.data.arn]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["runs/*"]
+    }
+  }
+
+  statement {
+    sid       = "ReadDataRuns"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.data.arn}/runs/*"]
+  }
+
+  statement {
+    sid       = "ReadWriteSignupDocs"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.signup_docs.arn}/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ec2_storage" {
+  name   = "s3-storage"
+  role   = aws_iam_role.ec2.id
+  policy = data.aws_iam_policy_document.ec2_storage.json
+}
