@@ -186,5 +186,5 @@ if ! compose "$TAGS_FILE" up -d --no-deps cloudflared; then
   exit 1
 fi
 
-docker image prune -f >/dev/null || true
+docker image prune -af >/dev/null || true
 RESULT=success
