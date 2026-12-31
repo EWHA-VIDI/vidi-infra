@@ -8,7 +8,6 @@ for attempt in 1 2 3 4 5; do
   sleep 15
 done
 systemctl enable --now docker
-usermod -aG docker ssm-user 2>/dev/null || true
 
 # AL2023 저장소에 compose 플러그인이 없어 직접 받는다. 버전을 올릴 때 체크섬도 바꾼다.
 COMPOSE_VERSION="v5.8.1"
