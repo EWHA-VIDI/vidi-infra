@@ -11,18 +11,9 @@ VIDI가 함께 쓰는 AWS 리소스와 배포 설정을 관리한다. 앱 코드
 
 ## 주의할 점
 
-### 다른 레포와 맞물린 값
+겪은 문제나 일부러 이렇게 둔 설정만 적는다. 해결한 PR에서 증상, 이유, 관련 파일을 한 줄로 추가한다.
 
-- **compose 서비스 이름 `backend`와 포트 8080을 바꾸지 않는다.** vidi-frontend의 `nginx.conf`가 이 주소로 API를 넘긴다.
-- **backend 컨테이너에 메모리 제한을 건다.** 이미지가 `MaxRAMPercentage=75`로 실행되어, 제한이 없으면 힙이 EC2 전체 메모리의 75%까지 커진다.
-- **EC2의 CPU 아키텍처를 바꾸면 frontend, backend 이미지의 빌드 플랫폼도 같이 바꾼다.** 다르면 컨테이너가 뜨지 않는다.
-- **S3 알림을 `manifest.json` 접미사로만 거르지 않는다.** 수집기가 `runs/` 아래 체크포인트에도 같은 이름의 파일을 올려서, 적재 대상이 아닌 메시지가 SQS로 들어간다.
-- **Colab 권한은 업로드만으로 부족하다.** 수집기가 List, Get, Put과 잠금 파일(`runs/control/schema_v1/collector.lock`)의 Delete를 쓴다.
-
-### Terraform과 AWS
-
-- **`aws_s3_bucket_notification`은 버킷당 하나만 둔다.** 하나 더 만들면 기존 알림을 덮어쓴다.
-- **최신 AMI를 조회해서 쓰면 `ignore_changes = [ami]`를 넣는다.** 없으면 새 AMI가 나올 때 EC2가 교체된다.
-- **실행 중인 EC2의 `user_data`를 고치지 않는다.** 기본 설정에서는 서버가 재시작되고 바뀐 스크립트는 다시 실행되지 않는다.
-- **GitHub Environment는 배포 워크플로보다 먼저 만든다.** 없으면 브랜치 제한이 없는 Environment가 자동으로 생긴다.
-- **Git Bash에서 `/vidi/...` 같은 인자를 넘길 때 `MSYS_NO_PATHCONV=1`을 붙인다.** 없으면 Windows 경로로 바뀐다.
+- compose 서비스 이름 `backend`와 포트 8080을 바꾸지 않는다. vidi-frontend의 `nginx.conf`가 이 주소로 API를 넘긴다.
+- backend 컨테이너에 메모리 제한을 건다. 이미지가 `MaxRAMPercentage=75`로 실행되어, 제한이 없으면 힙이 EC2 전체 메모리의 75%까지 커진다.
+- S3 알림을 `manifest.json` 접미사로만 거르지 않는다. 수집기가 `runs/` 아래 체크포인트에도 같은 이름의 파일을 올린다.
+- Colab 권한에서 Delete를 빼지 않는다. 수집기가 잠금 파일(`runs/control/schema_v1/collector.lock`)을 지울 때 쓴다.
