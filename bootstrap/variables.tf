@@ -15,6 +15,12 @@ variable "tfc_workspace" {
   default     = "vidi-infra"
 }
 
+variable "tfc_cloudflare_workspace" {
+  description = "Cloudflare 코드(cloudflare/)를 실행할 워크스페이스 이름"
+  type        = string
+  default     = "vidi-infra-cloudflare"
+}
+
 variable "github_owner" {
   description = "HCP Terraform GitHub App을 설치한 GitHub 조직"
   type        = string

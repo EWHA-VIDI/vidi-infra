@@ -471,6 +471,28 @@ resource "tfe_workspace" "main" {
   }
 }
 
+# cloudflare/를 실행할 워크스페이스. AWS 역할을 주지 않고, apply는 사람이 plan을 보고 승인한다.
+resource "tfe_workspace" "cloudflare" {
+  name              = var.tfc_cloudflare_workspace
+  project_id        = data.tfe_project.main.id
+  working_directory = "cloudflare"
+  terraform_version = "1.17.3"
+  auto_apply        = false
+  # 변수를 넣기 전에 실행되지 않게 한다.
+  queue_all_runs = false
+  # PR 코드가 Cloudflare 토큰을 읽지 못하게 PR plan을 끈다.
+  speculative_enabled = false
+
+  file_triggers_enabled = true
+  trigger_patterns      = ["cloudflare/**/*"]
+
+  vcs_repo {
+    identifier                 = "${var.github_owner}/vidi-infra"
+    branch                     = "main"
+    github_app_installation_id = data.tfe_github_app_installation.main.id
+  }
+}
+
 resource "tfe_variable" "aws_auth" {
   workspace_id = tfe_workspace.main.id
   category     = "env"
