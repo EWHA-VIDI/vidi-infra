@@ -21,6 +21,13 @@ variable "tfc_cloudflare_workspace" {
   default     = "vidi-infra-cloudflare"
 }
 
+# Auto Apply는 사람이 직접 시작한 실행에도 적용되어, 켜 두면 import plan을 확인하기 전에 apply된다.
+variable "cloudflare_auto_apply" {
+  description = "Cloudflare 워크스페이스의 자동 apply. 최초 import가 끝날 때까지만 false로 둔다"
+  type        = bool
+  default     = true
+}
+
 variable "github_owner" {
   description = "HCP Terraform GitHub App을 설치한 GitHub 조직"
   type        = string

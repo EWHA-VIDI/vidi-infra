@@ -1,8 +1,15 @@
 # Cloudflare 이관 절차
 
-콘솔에서 만든 Cloudflare 설정을 Terraform state로 가져온다. 전부 사람이 실행한다. 이유는 [ADR 0007](adr/0007-manage-cloudflare-with-terraform.md)에 있다.
+콘솔에서 만든 Cloudflare 설정을 Terraform state로 가져온다. 최초 이관은 전부 사람이 실행하고, 끝난 뒤부터 PR plan과 main 자동 apply를 쓴다. 이유는 [ADR 0007](adr/0007-manage-cloudflare-with-terraform.md)에 있다.
 
-첫 배포가 끝나고 사이트가 정상일 때 시작한다. 값과 plan 내용은 공개 레포, PR, Jira에 적지 않는다.
+순서를 바꾸지 않는다. Auto Apply는 사람이 직접 시작한 실행에도 적용되므로, 먼저 켜면 import plan을 확인하기 전에 apply된다.
+
+1. 이 코드를 main에 머지한다. 워크스페이스가 없어 아무것도 실행되지 않는다.
+2. Auto Apply를 끈 워크스페이스를 만들고 이관용 토큰을 넣는다.
+3. import만 있는 plan인지 확인하고 승인한다.
+4. 변경이 없는지 확인한 뒤 변경용 토큰으로 바꾸고 Auto Apply를 켠다.
+
+4가 끝날 때까지 `cloudflare/`를 바꾸는 다른 PR은 머지하지 않는다. 첫 배포가 끝나고 사이트가 정상일 때 시작한다. 값과 plan 내용은 공개 레포, PR, Jira에 적지 않는다.
 
 ## 1. 콘솔에서 현재 값 확인
 
@@ -24,14 +31,24 @@ Global API Key는 쓰지 않는다. 대상 계정과 영역(Zone)을 하나씩�
 | 토큰 | 권한 | 쓰는 때 |
 | --- | --- | --- |
 | 이관용 | Account / Cloudflare Tunnel / Read, Zone / DNS / Read, Zone / Zone Settings / Read | import |
-| 변경용 | 위 세 항목의 Edit | 이관 뒤 설정을 바꿀 때 |
+| 변경용 | 위 세 항목의 Edit | 이관 뒤 자동 apply |
 
-import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분하다. plan을 잘못 승인해도 쓰기 요청이 거부된다. 변경용 토큰은 터널 토큰도 조회할 수 있으므로 필요할 때만 넣는다.
+import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분하다. plan을 잘못 승인해도 쓰기 요청이 거부된다.
+
+### 토큰을 쓸 수 있는 범위
+
+PR plan은 PR의 코드를 리뷰 전에 워크스페이스 토큰으로 실행한다. 이 레포에 브랜치를 올릴 수 있는 사람은 모두 토큰의 권한을 쓸 수 있다고 본다.
+
+- Cloudflare에는 plan과 apply의 토큰을 나누는 기능이 없다. 변경용 토큰을 넣으면 PR plan도 쓰기 권한을 갖고, 터널 토큰도 조회할 수 있다.
+- 레포 쓰기 권한과 워크스페이스 접근은 신뢰하는 팀원에게만 준다. fork에서 올린 PR은 plan이 돌지 않는다.
+- 표에 없는 권한을 더하거나 다른 영역을 포함하지 않는다.
+- 유출이 의심되면 API 토큰을 폐기하고, 변경용이었다면 터널 토큰도 다시 발급해 Parameter Store의 값을 바꾸고 재배포한다.
 
 ## 3. 워크스페이스와 변수
 
-1. [bootstrap](../bootstrap/README.md)을 apply해 `vidi-infra-cloudflare` 워크스페이스를 만든다. plan에 이 워크스페이스 추가 말고 다른 변경이 있으면 멈춘다.
-2. 워크스페이스에 변수를 넣는다.
+1. [bootstrap](../bootstrap/README.md)을 `terraform apply -var cloudflare_auto_apply=false`로 apply해 `vidi-infra-cloudflare` 워크스페이스를 만든다. plan에 이 워크스페이스 추가 말고 다른 변경이 있으면 멈춘다. 변수를 빼면 Auto Apply가 켜진다.
+2. 워크스페이스 설정에서 Auto Apply가 꺼져 있는지 확인한다.
+3. 워크스페이스에 변수를 넣는다.
 
 | 이름 | 종류 | 값 |
 | --- | --- | --- |
@@ -60,7 +77,7 @@ import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분
 
 ## 4. import
 
-1. 워크스페이스에서 plan을 직접 실행한다.
+1. Auto Apply가 꺼져 있고 이관용 토큰이 들어 있는지 다시 확인하고, 워크스페이스에서 main 기준 실행을 직접 시작한다.
 2. 요약이 `N to import, 0 to add, 0 to change, 0 to destroy`인지 확인한다. N은 `2 + 도메인 수 + zone_settings 항목 수`다.
 3. add, change, destroy, replace가 하나라도 있으면 승인하지 않고 Discard한다. 1의 값과 비교해 변수나 코드를 고친 뒤 다시 plan한다.
 4. 사람이 승인해 apply한다.
@@ -72,7 +89,16 @@ import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분
 - [ ] 사이트가 HTTPS로 열리고, HTTP로 접속한 결과와 `/api` 응답이 이관 전과 같다.
 - [ ] state에서 터널의 `tunnel_secret`이 비어 있다.
 
-`cloudflare/imports.tf`는 지우지 않는다. 이미 가져온 리소스에는 영향이 없고, state를 잃었을 때 create 대신 import가 계획되게 한다. 터널 라우팅은 create도 기존 설정을 덮어쓰므로, 이관 뒤 plan에 예상하지 못한 add가 있으면 승인하지 않는다.
+`cloudflare/imports.tf`는 지우지 않는다. 이미 가져온 리소스에는 영향이 없고, state를 잃었을 때 create 대신 import가 계획되게 한다. 터널 라우팅은 create도 기존 설정을 덮어쓰므로, 이관 뒤 PR plan에 예상하지 못한 add가 있으면 머지하지 않는다.
+
+## 6. 자동 적용 켜기
+
+5가 모두 끝난 뒤에만 진행한다.
+
+1. `CLOUDFLARE_API_TOKEN`을 변경용 토큰으로 바꾸고 이관용 토큰은 폐기한다. 이관용을 그대로 두면 PR plan은 되지만 설정을 바꾸는 apply는 실패한다.
+2. bootstrap을 `-var` 없이 다시 apply한다. plan의 변경은 이 워크스페이스의 `auto_apply`가 `true`로 바뀌는 것뿐이어야 한다.
+
+이후 `cloudflare/`를 바꾸는 PR은 PR plan에서 add, change, destroy를 확인하고 머지한다. 머지하면 main에서 다시 만든 plan이 바로 apply된다. HCP 변수만 바꿀 때는 PR이 없고, 직접 시작한 실행이 바로 apply되므로 Plan only로 먼저 확인한다.
 
 ## 되돌리기
 
