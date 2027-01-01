@@ -33,7 +33,7 @@ Global API Key는 쓰지 않는다. 대상 계정과 영역(Zone)을 하나씩�
 | 이관용 | Account / Cloudflare Tunnel / Read, Zone / DNS / Read, Zone / Zone Settings / Read | import |
 | 변경용 | 위 세 항목의 Edit, Zone / WAF / Edit | 이관 뒤 자동 apply |
 
-import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분하다. 요청 제한 ruleset은 import하지 않고 이관 뒤 자동 apply로 새로 만든다. plan을 잘못 승인해도 쓰기 요청이 거부된다.
+import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분하다. plan을 잘못 승인해도 쓰기 요청이 거부된다. 요청 제한 ruleset(`cloudflare/ratelimit.tf`)은 import하지 않고 이관 뒤 변경용 토큰의 자동 apply로 새로 만든다.
 
 ### 토큰을 쓸 수 있는 범위
 
