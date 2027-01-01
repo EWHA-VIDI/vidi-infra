@@ -1,6 +1,6 @@
 # Cloudflare 이관 절차
 
-콘솔에서 만든 Cloudflare 설정을 Terraform state로 가져온다. 최초 이관은 전부 사람이 실행하고, 끝난 뒤부터 PR plan과 main 자동 apply를 쓴다. 이유는 [ADR 0007](adr/0007-manage-cloudflare-with-terraform.md)에 있다.
+콘솔에서 만든 Cloudflare 설정을 Terraform state로 가져온다. 최초 이관은 전부 사람이 실행하고, 끝난 뒤 main 자동 apply를 켠다. 이유는 [ADR 0007](adr/0007-manage-cloudflare-with-terraform.md)에 있다.
 
 순서를 바꾸지 않는다. Auto Apply는 사람이 직접 시작한 실행에도 적용되므로, 먼저 켜면 import plan을 확인하기 전에 apply된다.
 
@@ -9,7 +9,7 @@
 3. import만 있는 plan인지 확인하고 승인한다.
 4. 변경이 없는지 확인한 뒤 변경용 토큰으로 바꾸고 Auto Apply를 켠다.
 
-4가 끝날 때까지 `cloudflare/`를 바꾸는 다른 PR은 머지하지 않는다. 첫 배포가 끝나고 사이트가 정상일 때 시작한다. 값과 plan 내용은 공개 레포, PR, Jira에 적지 않는다.
+4가 끝날 때까지 `cloudflare/`를 바꾸는 다른 PR은 머지하지 않는다. 그 사이에도 PR plan은 돌 수 있지만 state를 바꾸지 않고 이관용 토큰만 쓴다. 첫 배포가 끝나고 사이트가 정상일 때 시작한다. 값과 plan 내용은 공개 레포, PR, Jira에 적지 않는다.
 
 ## 1. 콘솔에서 현재 값 확인
 
@@ -39,14 +39,14 @@ import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분
 
 PR plan은 PR의 코드를 리뷰 전에 워크스페이스 토큰으로 실행한다. 이 레포에 브랜치를 올릴 수 있는 사람은 모두 토큰의 권한을 쓸 수 있다고 본다.
 
-- Cloudflare에는 plan과 apply의 토큰을 나누는 기능이 없다. 변경용 토큰을 넣으면 PR plan도 쓰기 권한을 갖고, 터널 토큰도 조회할 수 있다.
+- AWS 역할과 달리 plan과 apply가 같은 `CLOUDFLARE_API_TOKEN`을 쓴다. 변경용 토큰을 넣으면 PR plan도 쓰기 권한을 갖고, 터널 토큰도 조회할 수 있다.
 - 레포 쓰기 권한과 워크스페이스 접근은 신뢰하는 팀원에게만 준다. fork에서 올린 PR은 plan이 돌지 않는다.
 - 표에 없는 권한을 더하거나 다른 영역을 포함하지 않는다.
 - 유출이 의심되면 API 토큰을 폐기하고, 변경용이었다면 터널 토큰도 다시 발급해 Parameter Store의 값을 바꾸고 재배포한다.
 
 ## 3. 워크스페이스와 변수
 
-1. [bootstrap](../bootstrap/README.md)을 `terraform apply -var cloudflare_auto_apply=false`로 apply해 `vidi-infra-cloudflare` 워크스페이스를 만든다. plan에 이 워크스페이스 추가 말고 다른 변경이 있으면 멈춘다. 변수를 빼면 Auto Apply가 켜진다.
+1. `bootstrap/terraform.tfvars`(커밋하지 않음)에 `cloudflare_auto_apply = false`를 적고 [bootstrap](../bootstrap/README.md)을 apply해 `vidi-infra-cloudflare` 워크스페이스를 만든다. plan에 이 워크스페이스 추가 말고 다른 변경이 있으면 멈춘다. 6을 하기 전에 이 줄을 지우고 apply하면 Auto Apply가 켜진다.
 2. 워크스페이스 설정에서 Auto Apply가 꺼져 있는지 확인한다.
 3. 워크스페이스에 변수를 넣는다.
 
@@ -96,7 +96,7 @@ PR plan은 PR의 코드를 리뷰 전에 워크스페이스 토큰으로 실행�
 5가 모두 끝난 뒤에만 진행한다.
 
 1. `CLOUDFLARE_API_TOKEN`을 변경용 토큰으로 바꾸고 이관용 토큰은 폐기한다. 이관용을 그대로 두면 PR plan은 되지만 설정을 바꾸는 apply는 실패한다.
-2. bootstrap을 `-var` 없이 다시 apply한다. plan의 변경은 이 워크스페이스의 `auto_apply`가 `true`로 바뀌는 것뿐이어야 한다.
+2. `terraform.tfvars`에서 `cloudflare_auto_apply` 줄을 지우고 bootstrap을 다시 apply한다. plan의 변경은 이 워크스페이스의 `auto_apply`가 `true`로 바뀌는 것뿐이어야 한다.
 
 이후 `cloudflare/`를 바꾸는 PR은 PR plan에서 add, change, destroy를 확인하고 머지한다. 머지하면 main에서 다시 만든 plan이 바로 apply된다. HCP 변수만 바꿀 때는 PR이 없고, 직접 시작한 실행이 바로 apply되므로 Plan only로 먼저 확인한다.
 
