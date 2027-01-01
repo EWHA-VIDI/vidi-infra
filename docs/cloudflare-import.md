@@ -72,8 +72,8 @@ import는 Cloudflare 설정을 읽기만 하므로 이관용 토큰으로 충분
 - [ ] 사이트가 HTTPS로 열리고, HTTP로 접속한 결과와 `/api` 응답이 이관 전과 같다.
 - [ ] state에서 터널의 `tunnel_secret`이 비어 있다.
 
-끝나면 `cloudflare/imports.tf`와 거기서만 쓰는 변수를 지우는 PR을 올린다.
+`cloudflare/imports.tf`는 지우지 않는다. 이미 가져온 리소스에는 영향이 없고, state를 잃었을 때 create 대신 import가 계획되게 한다. 터널 라우팅은 create도 기존 설정을 덮어쓰므로, 이관 뒤 plan에 예상하지 못한 add가 있으면 승인하지 않는다.
 
 ## 되돌리기
 
-import는 state만 바꾸므로 사이트에 영향이 없다. 관리를 그만두려면 리소스 블록을 지우면서 `removed` 블록에 `lifecycle { destroy = false }`를 넣는다. 리소스 블록만 지우면 실제 설정을 삭제하려 한다.
+import는 state만 바꾸므로 사이트에 영향이 없다. 관리를 그만두려면 리소스 블록을 지우면서 `removed` 블록에 `lifecycle { destroy = false }`를 넣는다. 리소스 블록만 지우면 터널, 라우팅, DNS는 실제로 삭제하려 한다(HTTPS·TLS 설정은 state에서만 빠진다). import 블록도 같이 지운다.

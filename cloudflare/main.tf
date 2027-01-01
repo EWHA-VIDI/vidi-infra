@@ -2,11 +2,11 @@ locals {
   public_hostnames = { for h in var.public_hostnames : h.hostname => h }
 }
 
-# tunnel_secret과 터널 토큰 data source를 쓰지 않는다. 쓰면 TUNNEL_TOKEN이 state에 남는다.
+# tunnel_secret과 터널 토큰 data source를 쓰지 않는다. 쓰면 터널 비밀값이 state에 남는다.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "main" {
   account_id = var.cloudflare_account_id
   name       = var.tunnel_name
-  # 생략하면 provider 기본값이 local이라 터널을 교체하려 한다.
+  # 콘솔에서 만든 원격 관리 터널. provider 기본값은 local이고, 이 값을 바꾸면 터널이 교체된다.
   config_src = "cloudflare"
 
   # 터널을 다시 만들면 토큰이 바뀌어 사이트가 끊긴다.
