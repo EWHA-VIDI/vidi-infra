@@ -43,3 +43,9 @@ jobs:
       # --config가 없으면 하위 폴더에 루트의 AWS 규칙이 적용되지 않는다.
       - name: TFLint
         run: tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: Cloudflare init
+        run: terraform -chdir=cloudflare init -backend=false -input=false
+
+      - name: Cloudflare validate
+        run: terraform -chdir=cloudflare validate

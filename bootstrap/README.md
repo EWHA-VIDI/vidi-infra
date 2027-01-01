@@ -4,6 +4,7 @@ HCP Terraform이 `terraform/`을 실행하는 데 필요한 것을 만든다. �
 
 - AWS: HCP Terraform OIDC 공급자, 읽기 역할 `vidi-terraform-plan`(PR plan), 쓰기 역할 `vidi-terraform-apply`, 권한 경계 `vidi-boundary`
 - HCP Terraform: 워크스페이스(작업 폴더 `terraform`, `terraform/`·`deploy/`가 바뀐 main 커밋의 plan을 자동 apply), AWS 동적 자격 증명 변수
+- HCP Terraform: `cloudflare/`용 워크스페이스(PR plan, main 커밋의 plan을 자동 apply, AWS 권한 없음). 처음 만들 때는 [이관 절차](../docs/cloudflare-import.md)대로 `terraform.tfvars`에 `cloudflare_auto_apply = false`를 넣고, 변수는 사람이 넣는다.
 
 ## 실행
 
